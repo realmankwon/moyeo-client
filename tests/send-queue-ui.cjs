@@ -82,39 +82,56 @@ const root=path.resolve(__dirname,'..'),id=letter=>letter.repeat(26),me=id('a'),
   });
   await confirmComposition();
   await commit('한글');
-  await page.keyboard.press('Enter');
-  try { await expect(input).toHaveValue('한글'); }
-  catch (error) { console.error('IME event trace', await page.evaluate(() => window.imeEnterTrace)); throw error; }
-  assert.deepEqual(received, ['앞선 메시지']);
-  await page.keyboard.press('Enter');
-  await expect(bubbles.last()).toHaveText('한글');
+  await expect(input).toHaveValue('', { timeout: 1000 });
 
-  // The IME can release the confirming key as Process without an Enter code.
-  await compose('첫');
+  // The duplicate keydown must not submit what was typed after the first message left.
+  await page.keyboard.insertText('새 초안');
+  await page.keyboard.press('Enter');
+  try { await expect(input).toHaveValue('새 초안'); }
+  catch (error) { console.error('IME event trace', await page.evaluate(() => window.imeEnterTrace)); throw error; }
+  await expect.poll(() => received.join('|')).toBe('앞선 메시지|한글');
+  await page.keyboard.press('Enter');
+  await expect(bubbles.last()).toHaveText('새 초안');
+
+  // A late duplicate can also arrive while the next Hangul character is being composed.
+  await compose('다음');
   await confirmComposition();
-  await commit('첫 전송');
+  await commit('다음 메시지');
+  await compose('또');
+  await confirmComposition();
+  await commit('또 다른 초안');
+  await expect(input).toHaveValue('또 다른 초안');
+  await expect(bubbles.last()).toHaveText('다음 메시지');
+  await page.keyboard.press('Enter');
+  await expect(bubbles.last()).toHaveText('또 다른 초안');
+
+  // A non-Hangul IME may use Enter to accept a conversion candidate.
+  await compose('に');
+  await confirmComposition();
+  await commit('日本語');
   await input.evaluate(box => box.dispatchEvent(new KeyboardEvent('keyup', { key: 'Process', bubbles: true })));
+  await expect(input).toHaveValue('日本語');
   await page.keyboard.press('Enter');
   await expect(input).toHaveValue('', { timeout: 1000 });
-  await expect(bubbles.last()).toHaveText('첫 전송');
+  await expect(bubbles.last()).toHaveText('日本語');
 
-  // Even if the IME omits keyup, typing again starts a new key sequence.
-  await compose('다시');
+  // Even if candidate confirmation omits keyup, typing again starts a new key sequence.
+  await compose('に');
   await confirmComposition();
-  await commit('다시');
+  await commit('日本語');
   await page.keyboard.press('Space');
   await page.keyboard.insertText('전송');
   await page.keyboard.press('Enter');
   await expect(input).toHaveValue('', { timeout: 1000 });
-  await expect(bubbles.last()).toHaveText('다시 전송');
+  await expect(bubbles.last()).toHaveText('日本語 전송');
 
-  await compose('잠');
+  await compose('に');
   await confirmComposition();
-  await commit('잠시 후 전송');
+  await commit('日本語');
   await page.waitForTimeout(300);
   await page.keyboard.press('Enter');
   await expect(input).toHaveValue('', { timeout: 1000 });
-  await expect(bubbles.last()).toHaveText('잠시 후 전송');
+  await expect.poll(() => received.length).toBe(8);
 
   received.length = 0;
   await input.fill('실패한 이전 메시지');

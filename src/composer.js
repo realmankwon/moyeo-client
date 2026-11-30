@@ -9,6 +9,7 @@ const composer = (() => {
   const compositionEnterWindowMs = 250;
   const failedDrafts = new Map();
   const isEnter = event => event.key === 'Enter' || event.code === 'Enter' || event.code === 'NumpadEnter';
+  const isImeEvent = event => event.isComposing || event.key === 'Process' || event.keyCode === 229;
 
   function restoreFailedDraft(channel) {
     const failed = failedDrafts.get(channel);
@@ -33,22 +34,30 @@ const composer = (() => {
   document.addEventListener('keydown', event => {
     const input = event.target;
     if (input.id !== 'message-input') return;
+    const previousEnter = composingEnter.get(input);
     if (!isEnter(event)) {
-      if (!event.isComposing && event.key !== 'Process' && event.keyCode !== 229) composingEnter.delete(input);
+      const newPhysicalKey = previousEnter?.committed && event.code && event.code !== 'Unidentified';
+      if (newPhysicalKey || !isImeEvent(event) || event.key === 'Escape' || event.code === 'Escape') composingEnter.delete(input);
       return;
     }
-    if (event.isComposing || event.keyCode === 229 || composingInputs.has(input)) {
-      composingEnter.set(input, event.timeStamp);
+    const duplicate = previousEnter && !previousEnter.released && event.timeStamp - previousEnter.at <= compositionEnterWindowMs;
+    if ((isImeEvent(event) || composingInputs.has(input)) && !(duplicate && previousEnter.committed)) {
+      if (!event.repeat) composingEnter.set(input, {
+        at: event.timeStamp,
+        submitAfterCommit: !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey,
+      });
       event.stopImmediatePropagation();
       return;
     }
     // A missing IME keyup must not block the next separately pressed Enter.
-    const previousEnter = composingEnter.get(input);
     composingEnter.delete(input);
-    if ((previousEnter !== undefined && event.timeStamp - previousEnter <= compositionEnterWindowMs) || (event.repeat && !event.shiftKey)) {
+    if (duplicate || (event.repeat && !event.shiftKey)) {
       event.preventDefault();
       event.stopImmediatePropagation();
     }
+  }, true);
+  document.addEventListener('pointerdown', () => {
+    if (document.activeElement?.id === 'message-input') composingEnter.delete(document.activeElement);
   }, true);
   function load() {
     if (state.demo || !api) return Promise.resolve();
@@ -101,7 +110,21 @@ const composer = (() => {
     const input = $('#message-input');
     const finishComposition = event => {
       composingInputs.delete(input);
-      if (event?.type === 'compositionend' && composingEnter.has(input)) composingEnter.set(input, event.timeStamp);
+      const enter = composingEnter.get(input);
+      if (event?.type === 'compositionend' && enter) {
+        if (event.timeStamp - enter.at > compositionEnterWindowMs) composingEnter.delete(input);
+        else {
+          enter.at = event.timeStamp;
+          enter.committed = true;
+          // Chromium commits the textarea value before compositionend. Keep conversion
+          // candidates in other scripts and an open mention picker on their native paths.
+          if (enter.submitAfterCommit && /\p{Script=Hangul}/u.test(event.data) &&
+              document.activeElement === input && $('#mention-popup')?.hidden !== false) {
+            enter.submitAfterCommit = false;
+            form.requestSubmit();
+          }
+        }
+      }
       if (!failedDrafts.has(channel)) return;
       const epoch = state.generation;
       // Let the native input method apply its final text before updating the draft.
@@ -110,7 +133,10 @@ const composer = (() => {
     input.addEventListener('compositionstart', () => composingInputs.add(input));
     input.addEventListener('compositionend', finishComposition);
     input.addEventListener('keyup', event => {
-      if (isEnter(event) || event.key === 'Process' || event.keyCode === 229) composingEnter.delete(input);
+      if (!isEnter(event) && event.key !== 'Process' && event.keyCode !== 229) return;
+      const enter = composingEnter.get(input);
+      if (enter && composingInputs.has(input)) enter.released = true;
+      else composingEnter.delete(input);
     });
     input.addEventListener('blur', () => { composingEnter.delete(input); finishComposition(); });
     input.addEventListener('input', () => { $('#composer-preview').innerHTML = format(input.value); });
