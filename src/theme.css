@@ -92,6 +92,7 @@ body:not(.floating) .shell{grid-template-columns:64px 320px minmax(0,1fr)}
 .message>.avatar.small{width:34px;height:34px;border-radius:12px}
 .sender{margin:0 0 4px 2px;font-size:11.5px;font-weight:620;color:color-mix(in srgb,var(--pane-ink,var(--ink)) 72%,transparent)}
 .bubble{padding:8px 12px;border-radius:5px 16px 16px 16px;line-height:1.6;box-shadow:0 1px 1.5px color-mix(in srgb,var(--shadow) 9%,transparent)}
+.bubble.rich-text{user-select:text;cursor:text}
 .self .bubble{border-radius:16px 5px 16px 16px;box-shadow:0 1px 1.5px color-mix(in srgb,var(--shadow) 12%,transparent)}
 .message.continued .bubble{border-radius:16px}
 .message time{font-size:9.5px;color:color-mix(in srgb,var(--pane-ink,var(--ink)) 45%,transparent)}

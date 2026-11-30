@@ -17,7 +17,7 @@ const root=path.resolve(__dirname,'..'),id=letter=>letter.repeat(26),me=id('a'),
   else if(route==='/users/ids')data=body.map(key=>({id:key,username:'tester'}));
   else if(route==='/posts'&&req.method==='POST'){
    received.push(body.message);await new Promise(resolve=>setTimeout(resolve,delay));
-   if(body.message.startsWith('실패')){res.statusCode=500;data={message:'fixture failure'};}
+   if(body.message.startsWith('실패')){res.statusCode=500;data={message:'fixture failure: '+body.message};}
    else{const item={id:String(next++).padStart(26,'0'),channel_id:home,user_id:me,message:body.message,create_at:Date.now()};posts.push(item);data=item;}
   }
   else if(route.endsWith('/posts'))data={order:posts.map(item=>item.id),posts:Object.fromEntries(posts.map(item=>[item.id,item]))};
@@ -55,6 +55,41 @@ const root=path.resolve(__dirname,'..'),id=letter=>letter.repeat(26),me=id('a'),
   await expect(input).toHaveValue('');await page.keyboard.type('이어서 쓰던 글',{delay:10});
   await expect(input).toHaveValue('실패할 글\n이어서 쓰던 글');await expect(page.locator('#toast')).toContainText('전송하지 못했습니다');
   assert.deepEqual(received,['실패할 글']);await expect(bubbles).toHaveCount(6);
+
+  const ime = await page.context().newCDPSession(page);
+  const compose = text => ime.send('Input.imeSetComposition', {text, selectionStart: text.length, selectionEnd: text.length});
+  const commit = text => ime.send('Input.insertText', {text});
+  received.length = 0;
+  await input.fill('앞선 메시지');
+  await page.keyboard.press('Enter');
+  await compose('ㅎ');
+  await expect(bubbles.last()).toHaveText('앞선 메시지');
+  await compose('한');
+  await expect(input).toHaveValue('한');
+  // macOS Korean IME may deliver a second Enter keydown after committing the same key press.
+  await input.evaluate(box => box.dispatchEvent(new KeyboardEvent('keydown', {
+   key: 'Process', code: 'Enter', isComposing: true, bubbles: true, cancelable: true,
+  })));
+  await commit('한글');
+  await page.keyboard.press('Enter');
+  await expect(input).toHaveValue('한글');
+  assert.deepEqual(received, ['앞선 메시지']);
+  await page.keyboard.press('Enter');
+  await expect(bubbles.last()).toHaveText('한글');
+
+  received.length = 0;
+  await input.fill('실패한 이전 메시지');
+  await page.keyboard.press('Enter');
+  await compose('나');
+  await expect(page.locator('#toast')).toContainText('fixture failure: 실패한 이전 메시지');
+  await expect(input).toHaveValue('나');
+  await compose('다');
+  await commit('다음 글');
+  await expect(input).toHaveValue('실패한 이전 메시지\n다음 글');
+  await page.keyboard.insertText(' 이어서');
+  await expect(input).toHaveValue('실패한 이전 메시지\n다음 글 이어서');
+  assert.deepEqual(received, ['실패한 이전 메시지']);
+  await ime.detach();
   console.log('Send queue UI checks passed.');
  }finally{await app?.close().catch(()=>{});for(const socket of websocket.clients)socket.terminate();await new Promise(resolve=>server.close(resolve));}
 })().catch(error=>{console.error(error);process.exit(1);});

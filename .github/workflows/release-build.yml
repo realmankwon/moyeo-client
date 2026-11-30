@@ -36,6 +36,7 @@ jobs:
       - run: npm run test:emoji-recents
       - run: npm run test:reaction-recents
       - run: npm run test:link-mentions
+      - run: npm run test:send
       - name: Build Windows installer
         shell: bash
         run: |
@@ -95,6 +96,7 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run test:updates
+      - run: npm run test:send
       - name: Build Apple Silicon and Intel packages
         shell: bash
         run: |

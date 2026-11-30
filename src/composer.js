@@ -5,6 +5,41 @@ const composer = (() => {
   const cleanError = error => error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
   const list = channel => attachments.get(channel) || [];
   const format = message => RichText.render(message, custom, aliases);
+  const composingInputs = new WeakSet(), composingEnter = new WeakSet();
+  const failedDrafts = new Map();
+  const isEnter = event => event.key === 'Enter' || event.code === 'Enter' || event.code === 'NumpadEnter';
+
+  function restoreFailedDraft(channel) {
+    const failed = failedDrafts.get(channel);
+    if (!failed) return;
+    const input = channel === state.selected ? $('#message-input') : null;
+    if (input && composingInputs.has(input)) return;
+
+    failedDrafts.delete(channel);
+    const later = input ? input.value : state.drafts[channel] || '';
+    const prefix = failed + (later.trim() ? '\n' : '');
+    const restored = prefix + later;
+    state.drafts[channel] = restored;
+    if (input) {
+      const { selectionStart, selectionEnd, selectionDirection } = input;
+      input.value = restored;
+      input.setSelectionRange(selectionStart + prefix.length, selectionEnd + prefix.length, selectionDirection);
+      $('#composer-preview').innerHTML = format(restored);
+    }
+  }
+
+  // Keep the composition-confirming Enter out of both the mention picker and the send handler.
+  document.addEventListener('keydown', event => {
+    const input = event.target;
+    if (input.id !== 'message-input' || !isEnter(event)) return;
+    if (event.isComposing || event.keyCode === 229 || composingInputs.has(input)) {
+      composingEnter.add(input);
+      event.stopImmediatePropagation();
+    } else if (composingEnter.delete(input) || (event.repeat && !event.shiftKey)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
   function load() {
     if (state.demo || !api) return Promise.resolve();
     if (loadJob) return loadJob;
@@ -48,6 +83,17 @@ const composer = (() => {
       if (!active) $('#message-input').focus();
     };
     const input = $('#message-input');
+    const finishComposition = () => {
+      composingInputs.delete(input);
+      if (!failedDrafts.has(channel)) return;
+      const epoch = state.generation;
+      // Let the native input method apply its final text before updating the draft.
+      setTimeout(() => { if (epoch === state.generation) restoreFailedDraft(channel); }, 0);
+    };
+    input.addEventListener('compositionstart', () => composingInputs.add(input));
+    input.addEventListener('compositionend', finishComposition);
+    input.addEventListener('keyup', event => { if (isEnter(event)) composingEnter.delete(input); });
+    input.addEventListener('blur', () => { composingEnter.delete(input); finishComposition(); });
     input.addEventListener('input', () => { $('#composer-preview').innerHTML = format(input.value); });
     input.addEventListener('paste', event => {
       const files = [...(event.clipboardData?.files || [])]; if (files.length) { event.preventDefault(); attachBrowserFiles(files); }
@@ -59,6 +105,7 @@ const composer = (() => {
     pane.ondragover = event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); pane.classList.add('drag-active'); } };
     pane.ondragleave = event => { if (!pane.contains(event.relatedTarget)) pane.classList.remove('drag-active'); };
     pane.ondrop = event => { event.preventDefault(); pane.classList.remove('drag-active'); attachBrowserFiles([...event.dataTransfer.files]); };
+    restoreFailedDraft(channel);
     update(channel); load(); messageActions.mount(channel);
   }
   function update(channel = state.selected, label = '') {
@@ -187,7 +234,9 @@ const composer = (() => {
   const queues = new Map();
   function send(event) {
     event.preventDefault(); const channel = state.selected, epoch = state.generation;
-    const input = $('#message-input'), message = input.value.trim(), items = [...list(channel)];
+    const input = $('#message-input');
+    if (composingInputs.has(input)) return;
+    const message = input.value.trim(), items = [...list(channel)];
     if (!message && !items.length) return;
     const reply = messageActions.hold(channel);
     input.value = ''; delete state.drafts[channel]; $('#composer-preview').innerHTML = '';
@@ -195,7 +244,7 @@ const composer = (() => {
     if (typeof mentions !== 'undefined') mentions.reset();
     const entry = queues.get(channel) || { tail: Promise.resolve(), size: 0 }; queues.set(channel, entry);
     entry.size++; busy.add(channel); update(channel, items.length ? '첨부 파일 업로드 준비 중…' : '메시지 전송 중…');
-    if (!input.hidden) input.focus();
+    if (!input.hidden && document.activeElement !== input) input.focus();
     entry.tail = entry.tail.then(() => deliver(channel, epoch, { message, items, reply })).finally(() => {
       entry.size--;
       if (entry.size || epoch !== state.generation) return;
@@ -237,17 +286,18 @@ const composer = (() => {
       // Put the failed message back in front of whatever was typed since, with its files and reply.
       attachments.set(channel, [...items, ...list(channel)]);
       messageActions.restore(channel, reply);
-      const box = state.selected === channel ? $('#message-input') : null, later = box ? box.value : state.drafts[channel] || '';
-      const restored = message + (message && later.trim() ? '\n' : '') + later;
-      if (restored) state.drafts[channel] = restored;
-      if (box) { box.value = restored; if ($('#composer-preview')) $('#composer-preview').innerHTML = format(restored); }
+      if (message) {
+        const pending = failedDrafts.get(channel);
+        failedDrafts.set(channel, pending ? message + '\n' + pending : message);
+      }
+      restoreFailedDraft(channel);
       toast(`전송하지 못했습니다. ${cleanError(error)} 입력 내용과 첨부는 유지됩니다.`);
     }
   }
   document.addEventListener('pointerdown', event => { if ($('#emoji-panel') && !event.target.closest('#emoji-panel,#emoji,#custom-emoji-dialog')) $('#emoji-panel').hidden = true; });
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && $('#emoji-panel') && !$('#emoji-panel').hidden) { event.preventDefault(); $('#emoji-panel').hidden = true; event.stopPropagation(); } });
   document.addEventListener('click', event => { const link = event.target.closest('[data-link]'); if (link) { event.preventDefault(); messageNavigation.open(link.dataset.link).catch(error => toast(cleanError(error))); } });
-  function reset() { attachments = new Map(); busy = new Set(); custom = Object.create(null); recents = []; recentRevision = 0; loaded = false; loadJob = null; emojiPage = 0; emojiError = ''; hasMoreEmoji = true; emojiCategory = 'smile'; emojiQuery = ''; emojiTab = 'emoji'; $('#custom-emoji-dialog').close(); }
+  function reset() { failedDrafts.clear(); attachments = new Map(); busy = new Set(); custom = Object.create(null); recents = []; recentRevision = 0; loaded = false; loadJob = null; emojiPage = 0; emojiError = ''; hasMoreEmoji = true; emojiCategory = 'smile'; emojiQuery = ''; emojiTab = 'emoji'; $('#custom-emoji-dialog').close(); }
   async function queueGif(id) {
     const channel = state.selected, epoch = state.generation;
     if (busy.has(channel)) return;
