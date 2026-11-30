@@ -28,9 +28,109 @@ const messageActions = (() => {
     if (!bubble || !selection?.rangeCount || selection.isCollapsed || !selection.getRangeAt(0).intersectsNode(bubble)) return '';
     return selection.toString();
   }
+  function selectionBubble(node, area) {
+    const element = node instanceof Element ? node : node?.parentElement;
+    const bubble = element?.closest('.bubble.rich-text');
+    return bubble && area.contains(bubble) ? bubble : null;
+  }
+  function selectionPoint(node, offset, area) {
+    const bubble = selectionBubble(node, area);
+    if (!bubble) return null;
+    const id = bubble.closest('[data-message-id]').dataset.messageId;
+    const path = [];
+    for (let child = node; child !== bubble; child = child.parentNode) {
+      path.unshift([...child.parentNode.childNodes].indexOf(child));
+    }
+    return { id, path, offset, markup: bubble.innerHTML };
+  }
+  function captureSelection(area) {
+    const selection = window.getSelection();
+    if (!selection?.rangeCount || selection.isCollapsed) return null;
+    const anchor = selectionPoint(selection.anchorNode, selection.anchorOffset, area);
+    const focus = selectionPoint(selection.focusNode, selection.focusOffset, area);
+    if (!anchor || !focus) return null;
+    function findNode(point) {
+      const bubble = area.querySelector(`[data-message-id="${CSS.escape(point.id)}"] .bubble.rich-text`);
+      if (bubble?.innerHTML !== point.markup) return null;
+      return point.path.reduce((node, index) => node?.childNodes[index], bubble);
+    }
+    return () => {
+      const start = findNode(anchor), end = findNode(focus);
+      if (start && end && (start !== selection.anchorNode || end !== selection.focusNode)) {
+        selection.setBaseAndExtent(start, anchor.offset, end, focus.offset);
+      }
+    };
+  }
+  const copyButton = document.getElementById('message-copy-selection');
+  let selectionStart = null, suppressSelectionClick = false, copyFrame = 0;
+  function holdsSelection(area) {
+    const selection = window.getSelection();
+    return !!(selectionStart || (selection && !selection.isCollapsed && selectionBubble(selection.anchorNode, area)));
+  }
+  function refreshCopyButton() {
+    if (copyFrame) return;
+    copyFrame = requestAnimationFrame(() => {
+      copyFrame = 0;
+      const selection = window.getSelection(), area = $('#messages');
+      if (selectionStart || !area || !selection || selection.isCollapsed || !selection.toString().trim() ||
+          !$('#message-context-menu').hidden || document.querySelector('dialog[open]') ||
+          !selectionBubble(selection.anchorNode, area) || !selectionBubble(selection.focusNode, area)) {
+        copyButton.hidden = true;
+        return;
+      }
+      const rect = selection.getRangeAt(0).getBoundingClientRect(), viewport = area.getBoundingClientRect();
+      if (rect.bottom < viewport.top || rect.top > viewport.bottom) {
+        copyButton.hidden = true;
+        return;
+      }
+      copyButton.hidden = false;
+      const left = Math.min(innerWidth - copyButton.offsetWidth - 8, Math.max(8, rect.right));
+      const above = rect.top - copyButton.offsetHeight - 6;
+      copyButton.style.left = `${left}px`;
+      copyButton.style.top = `${above >= viewport.top ? above : Math.min(innerHeight - copyButton.offsetHeight - 8, rect.bottom + 6)}px`;
+    });
+  }
+  async function copySelection(text) {
+    await api.copyText(text);
+    toast('선택한 텍스트를 복사했습니다.');
+  }
+  copyButton.addEventListener('pointerdown', event => event.preventDefault());
+  copyButton.addEventListener('click', () => {
+    const text = window.getSelection()?.toString();
+    if (text) copySelection(text).catch(error => toast(errorText(error)));
+  });
+  document.addEventListener('selectionchange', refreshCopyButton);
+  document.addEventListener('scroll', refreshCopyButton, { capture: true, passive: true });
+  document.addEventListener('pointerdown', event => {
+    suppressSelectionClick = false;
+    if (event.button === 0 && event.target.closest('#messages .bubble.rich-text')) {
+      selectionStart = { x: event.clientX, y: event.clientY };
+      copyButton.hidden = true;
+    }
+  });
+  function endSelection(event) {
+    if (event.type === 'pointerup' && selectionStart &&
+        Math.hypot(event.clientX - selectionStart.x, event.clientY - selectionStart.y) >= 3) {
+      suppressSelectionClick = window.getSelection()?.isCollapsed === false;
+    }
+    selectionStart = null;
+    refreshCopyButton();
+  }
+  window.addEventListener('pointerup', endSelection);
+  window.addEventListener('pointercancel', endSelection);
+  window.addEventListener('blur', endSelection);
+  window.addEventListener('resize', refreshCopyButton);
+  // Chromium can dispatch a click on an inline link after a drag within its label.
+  document.addEventListener('click', event => {
+    if (!suppressSelectionClick || !event.detail || !event.target.closest('#messages .bubble.rich-text')) return;
+    suppressSelectionClick = false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
   function openMenu(post, x, y, element, link = null) {
     const menu = $('#message-context-menu'), own = post.user_id === state.me.id && !post.type?.startsWith('system_');
     menuSelection = selectedMessageText(element);
+    copyButton.hidden = true;
     menu.innerHTML = [...(menuSelection ? [['copy-selection','선택한 텍스트 복사']] : []),['pin',post.is_pinned?'메시지 고정 해제':'메시지 고정'],['react','이모지 반응'],['reply','답장'],['share','공유'],['copy','내용 복사'],['link','원문 링크 복사'],['save',collections.isSaved(post.id)?'저장 해제':'메시지 저장'],...(own ? [['edit','수정'],['delete','삭제']] : [])].map(([action,label]) => `<button type="button" role="menuitem" data-post-action="${action}" data-post-id="${esc(post.id)}">${label}</button>`).join('');
     menuLink = link;
     if (link) menu.insertAdjacentHTML('afterbegin', `<button type="button" role="menuitem" data-copy-link="${esc(link.dataset.link)}">링크 주소 복사</button>`);
@@ -108,7 +208,7 @@ const messageActions = (() => {
       if (action === 'react') return reactions.openPicker(id);
       if (action === 'thread') return thread(id);
       if (action === 'original') return await messageNavigation.openPost(id);
-      if (action === 'copy-selection' && selection) { await api.copyText(selection); toast('선택한 텍스트를 복사했습니다.'); return; }
+      if (action === 'copy-selection' && selection) return await copySelection(selection);
       if (!post) return;
       if (action === 'reply') return reply(post);
       if (action === 'copy') { await api?.copyText(post.message || ''); toast('메시지 내용을 복사했습니다.'); return; }
@@ -168,5 +268,5 @@ const messageActions = (() => {
     const button = event.target.closest('[data-post-action]'); if (button) { event.preventDefault(); const selection = menuSelection; closeMenu(); run(button.dataset.postAction, button.dataset.postId, selection); }
   });
   function reset() { replies = new Map(); originals = new Map(); originalRequests = new Map(); ticket++; $('#message-dialog').close(); closeMenu(); }
-  return { mount, paintReply, replyRoot, sent, hold, restore, controls, annotation, reference, hydrateReferences, reset };
+  return { mount, paintReply, replyRoot, sent, hold, restore, controls, annotation, reference, hydrateReferences, captureSelection, holdsSelection, reset };
 })();

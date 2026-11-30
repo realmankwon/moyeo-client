@@ -1,6 +1,6 @@
 {
   "name": "moyeo-mattermost-client",
-  "version": "0.17.3",
+  "version": "0.17.4",
   "releaseRepository": "realmankwon/moyeo-client",
   "private": true,
   "description": "A Korean messenger-style desktop client for Mattermost",
@@ -33,6 +33,7 @@
     "test:reaction-recents": "node tests/reaction-recents-ui.cjs",
     "test:link-mentions": "node tests/link-mentions-ui.cjs",
     "test:rooms": "node tests/rooms-ui.cjs",
+    "test:message-copy": "node tests/message-copy-ui.cjs",
     "test:send": "node tests/send-queue-ui.cjs"
   },
   "devDependencies": {

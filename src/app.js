@@ -371,6 +371,7 @@ function renderChat() {
 let scrollCleanup = () => {};
 let historyCleanup = () => {};
 let historyPositionCleanup = () => {};
+const renderedMessages = new WeakMap();
 function retainHistoryPosition(area,saved){
   historyPositionCleanup();followMessageScroll(area,false);
   const position=()=>{const anchor=area.querySelector(`[data-message-id="${CSS.escape(saved.id)}"]`);if(anchor)area.scrollTop+=(anchor.querySelector('.bubble-row')||anchor).getBoundingClientRect().top-area.getBoundingClientRect().top-saved.offset;};
@@ -404,9 +405,10 @@ function followMessageScroll(area, follow) {
 function renderMessages(scroll = false) {
   const area = $('#messages'); if (!area) return;
   const oldHeight = area.scrollHeight, oldTop = area.scrollTop, atBottom = oldHeight - oldTop - area.clientHeight < 100;
+  const holdingSelection = messageActions.holdsSelection(area);
   let lastDate = '', lastMinute = null, lastAuthor = null, lastAt = 0;
   const unreadFrom = state.unreadMarker?.channel === state.selected ? state.unreadMarker.post : null;
-  area.innerHTML = `${state.hasMore && !state.demo ? '<div class="history-sentinel" id="history-sentinel" role="status">이전 대화</div>' : ''}` + state.posts.map(post => {
+  const markup = `${state.hasMore && !state.demo ? '<div class="history-sentinel" id="history-sentinel" role="status">이전 대화</div>' : ''}` + state.posts.map(post => {
     const date = new Date(post.create_at).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
     const divider = date !== lastDate ? `<div class="date-divider">${esc(date)}</div>` : ''; lastDate = date;
     const self = post.user_id === state.me.id, name = displayName(state.users[post.user_id]);
@@ -417,9 +419,19 @@ function renderMessages(scroll = false) {
     const continued = !divider && !fresh && post.user_id === lastAuthor && post.create_at - lastAt < 300000; lastAuthor = post.user_id; lastAt = post.create_at;
     return `${divider}${fresh}<article class="message ${self ? 'self' : ''} ${continued ? 'continued' : ''} ${post.type === 'system_ephemeral' ? 'ephemeral' : ''}" data-message-id="${esc(post.id)}" tabindex="0">${self ? '' : accountAvatar(post.user_id, true)}<div class="message-content">${self ? '' : `<div class="sender">${userStatus.name(state.users[post.user_id])}</div>`}${messageActions.reference(post)}<div class="bubble-row ${message ? '' : 'media-only'}">${message ? `<div class="bubble rich-text" data-message="${esc(message)}">${composer.format(message)}</div>` : attachmentMarkup}${showTime ? `<time datetime="${new Date(post.create_at).toISOString()}">${clock(post.create_at)}</time>` : ''}</div>${message ? attachmentMarkup : ''}${cards}${post.type === 'system_ephemeral' ? '<span class="ephemeral-label">나에게만 보이는 메시지</span>' : ''}${linkPreviews.markup(post)}${messageActions.annotation(post)}${reactions.markup(post)}</div></article>`;
   }).join('') || '<div class="empty">아직 메시지가 없어요.<br>첫 인사를 건네보세요.</div>';
-  if (scroll) area.scrollTop = area.scrollHeight;
+  const previous = renderedMessages.get(area);
+  if (previous && markup.startsWith(previous)) {
+    // Appending live posts keeps the browser's current text selection and drag anchor intact.
+    if (markup.length > previous.length) area.insertAdjacentHTML('beforeend', markup.slice(previous.length));
+  } else {
+    const restoreSelection = messageActions.captureSelection(area);
+    area.innerHTML = markup;
+    restoreSelection?.();
+  }
+  renderedMessages.set(area, markup);
+  if (scroll) area.scrollTop = holdingSelection ? oldTop : area.scrollHeight;
   else area.scrollTop = oldTop + area.scrollHeight - oldHeight;
-  followMessageScroll(area, scroll || atBottom);
+  followMessageScroll(area, !holdingSelection && (scroll || atBottom));
   watchHistory(area);
   media.hydrateChat(state.posts, state.selected);
   messageActions.hydrateReferences().catch(() => {});

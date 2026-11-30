@@ -593,6 +593,8 @@
 :where(:root[data-theme="dark"]) .segmented button small{color:var(--ink-3)}
 :where(:root[data-theme="dark"]) .segmented button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px color-mix(in srgb,var(--shadow) 14%,transparent),0 0 0 1px var(--line)}
 :where(:root[data-theme="dark"]) .message-context-menu{border-color:var(--line);background:var(--surface);color:var(--ink)}
+:where(:root[data-theme="dark"]) .message-copy-selection{border:1px solid var(--line);background:var(--surface);color:var(--ink);box-shadow:0 4px 12px color-mix(in srgb,var(--shadow) 18%,transparent)}
+:where(:root[data-theme="dark"]) .message-copy-selection:hover,:where(:root[data-theme="dark"]) .message-copy-selection:focus-visible{background:var(--accent);color:var(--accent-ink)}
 :where(:root[data-theme="dark"]) .empty,:where(:root[data-theme="dark"]) .empty-pane p{color:var(--ink-3)}
 :where(:root[data-theme="dark"]) #incoming-header{border-bottom:1px solid color-mix(in srgb,var(--accent) 55%,var(--line));background:color-mix(in srgb,var(--accent) 20%,var(--surface));color:var(--ink);box-shadow:none}
 :where(:root[data-theme="dark"]) .incoming-label small{color:var(--ink-2)}

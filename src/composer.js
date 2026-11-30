@@ -60,7 +60,13 @@ const composer = (() => {
     }
     await loadEmojiNames(recents.map(value => /^:([a-zA-Z0-9_+-]{1,64}):$/.exec(value)?.[1]).filter(Boolean));
     if (epoch !== state.generation) return;
-    document.querySelectorAll('.bubble[data-message]').forEach(el => { el.innerHTML = format(el.dataset.message); });
+    const area = $('#messages');
+    const restoreSelection = area && messageActions.captureSelection(area);
+    document.querySelectorAll('.bubble[data-message]').forEach(element => {
+      const markup = format(element.dataset.message);
+      if (element.innerHTML !== markup) element.innerHTML = markup;
+    });
+    restoreSelection?.();
     messageActions.hydrateReferences().catch(() => {});
     if ($('#emoji-panel') && !$('#emoji-panel').hidden) renderPicker();
     userStatus.paint();mentions.paint();

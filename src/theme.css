@@ -136,6 +136,8 @@ input::placeholder,textarea::placeholder{color:var(--ink-3)}
 .segmented button small{color:var(--ink-3)}
 .segmented button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px color-mix(in srgb,var(--shadow) 14%,transparent),0 0 0 1px var(--line)}
 .message-context-menu{border-color:var(--line);background:var(--surface);color:var(--ink)}
+.message-copy-selection{position:fixed;z-index:19;padding:5px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);font-size:12px;box-shadow:0 4px 12px color-mix(in srgb,var(--shadow) 18%,transparent)}
+.message-copy-selection:hover,.message-copy-selection:focus-visible{background:var(--accent);color:var(--accent-ink)}
 #toast{border-radius:12px;padding:11px 18px}
 .empty,.empty-pane p{color:var(--ink-3)}
 
