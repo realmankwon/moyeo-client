@@ -583,7 +583,7 @@ async function poll() {
   } catch (error) { if (epoch === state.generation && $('#connection-label')) $('#connection-label').textContent = `동기화 실패 · ${error.message}`; }
   finally { state.polling = false; }
 }
-(async () => {
+document.addEventListener('DOMContentLoaded', async () => {
   if (api) try { state.settings = await api.getSettings(); } catch (error) { toast(error.message); }
   applySettings();
   if(isFloating){
@@ -610,7 +610,7 @@ async function poll() {
       $('#retry-login').onclick = () => location.reload();
     }
   }
-})();
+}, { once: true });
 
 
 // Dialogs and picker handlers consume Escape before the chat window shortcut.
