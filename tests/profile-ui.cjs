@@ -35,7 +35,12 @@ const root=path.resolve(__dirname,'..'),me='a'.repeat(26),other='b'.repeat(26),r
    if(!image){const encoded=await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=120;canvas.height=60;const context=canvas.getContext('2d');context.fillStyle='#216c42';context.fillRect(0,0,120,60);return canvas.toDataURL('image/png').split(',')[1];});image=defaultImage=Buffer.from(encoded,'base64');}
    await login(page,name);await expect.poll(()=>page.evaluate(()=>realtime.isConnected())).toBe(true);
   }
-  const [a,b]=pages;await b.locator('#message-input').fill('프로필 변경 중 유지할 초안');const scroll=await b.locator('#messages').evaluate(area=>{area.scrollTop=200;return area.scrollTop;});
+  const [a,b]=pages;await b.locator('#message-input').fill('프로필 변경 중 유지할 초안');
+  const messages=b.locator('#messages');
+  await messages.hover();
+  await b.mouse.wheel(0, 200 - Math.round(await messages.evaluate(area=>area.scrollTop)));
+  await expect.poll(()=>messages.evaluate(area=>area.scrollTop)).toBeCloseTo(200,0);
+  const scroll=await messages.evaluate(area=>area.scrollTop);
   await a.locator('.rail-bottom [data-profile="'+me+'"]').click();await a.locator('#profile-edit').click();await expect(a.locator('#account-photo-choose')).toBeVisible();assert.ok(!(await a.locator('#account-settings-content').innerText()).includes('never-return'));
   const photoFile=path.join(root,'test-results/profile-selected.png');await fs.writeFile(photoFile,defaultImage);await apps[0].evaluate(({dialog})=>{dialog.showOpenDialog=async()=>({canceled:true,filePaths:[]});});await a.locator('#account-photo-choose').click();await expect(a.locator('#account-photo-save')).toBeDisabled();
   await apps[0].evaluate(({dialog},file)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]});},photoFile);await a.locator('#account-photo-choose').click();await expect(a.locator('#account-photo-save')).toBeEnabled();await expect.poll(()=>a.locator('#account-photo-preview').evaluate(img=>img.naturalWidth)).toBe(512);assert.equal(uploads.length,0,'Selection previews before uploading');
