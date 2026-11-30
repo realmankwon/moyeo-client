@@ -59,6 +59,9 @@ const root=path.resolve(__dirname,'..'),id=letter=>letter.repeat(26),me=id('a'),
   const ime = await page.context().newCDPSession(page);
   const compose = text => ime.send('Input.imeSetComposition', {text, selectionStart: text.length, selectionEnd: text.length});
   const commit = text => ime.send('Input.insertText', {text});
+  const confirmComposition = () => input.evaluate(box => box.dispatchEvent(new KeyboardEvent('keydown', {
+   key: 'Process', code: 'Enter', isComposing: true, bubbles: true, cancelable: true,
+  })));
   received.length = 0;
   await input.fill('앞선 메시지');
   await page.keyboard.press('Enter');
@@ -67,15 +70,40 @@ const root=path.resolve(__dirname,'..'),id=letter=>letter.repeat(26),me=id('a'),
   await compose('한');
   await expect(input).toHaveValue('한');
   // macOS Korean IME may deliver a second Enter keydown after committing the same key press.
-  await input.evaluate(box => box.dispatchEvent(new KeyboardEvent('keydown', {
-   key: 'Process', code: 'Enter', isComposing: true, bubbles: true, cancelable: true,
-  })));
+  await confirmComposition();
   await commit('한글');
   await page.keyboard.press('Enter');
   await expect(input).toHaveValue('한글');
   assert.deepEqual(received, ['앞선 메시지']);
   await page.keyboard.press('Enter');
   await expect(bubbles.last()).toHaveText('한글');
+
+  // The IME can release the confirming key as Process without an Enter code.
+  await compose('첫');
+  await confirmComposition();
+  await commit('첫 전송');
+  await input.evaluate(box => box.dispatchEvent(new KeyboardEvent('keyup', { key: 'Process', bubbles: true })));
+  await page.keyboard.press('Enter');
+  await expect(input).toHaveValue('', { timeout: 1000 });
+  await expect(bubbles.last()).toHaveText('첫 전송');
+
+  // Even if the IME omits keyup, typing again starts a new key sequence.
+  await compose('다시');
+  await confirmComposition();
+  await commit('다시');
+  await page.keyboard.press('Space');
+  await page.keyboard.insertText('전송');
+  await page.keyboard.press('Enter');
+  await expect(input).toHaveValue('', { timeout: 1000 });
+  await expect(bubbles.last()).toHaveText('다시 전송');
+
+  await compose('잠');
+  await confirmComposition();
+  await commit('잠시 후 전송');
+  await page.waitForTimeout(150);
+  await page.keyboard.press('Enter');
+  await expect(input).toHaveValue('', { timeout: 1000 });
+  await expect(bubbles.last()).toHaveText('잠시 후 전송');
 
   received.length = 0;
   await input.fill('실패한 이전 메시지');

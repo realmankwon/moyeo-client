@@ -40,6 +40,32 @@ async function dragWord(page, bubble, word, duringDrag) {
   await page.mouse.up();
 }
 
+async function expectHighlight(page, app, text, darkHighlight) {
+  const shade = darkHighlight ? 0 : 255;
+  const rgb = value => `rgb(${value}, ${value}, ${value})`;
+  const highlight = await text.evaluate(element => {
+    const style = getComputedStyle(element, '::selection');
+    const rect = window.getSelection().getRangeAt(0).getBoundingClientRect();
+    return {
+      background: style.backgroundColor,
+      color: style.color,
+      clip: { x: Math.floor(rect.left), y: Math.floor(rect.top), width: Math.ceil(rect.width), height: Math.ceil(rect.height) },
+    };
+  });
+  expect(highlight.background).toBe(rgb(shade));
+  expect(highlight.color).toBe(rgb(255 - shade));
+  const screenshot = await page.screenshot({ clip: highlight.clip, scale: 'css' });
+  const coverage = await app.evaluate(({ nativeImage }, { png, shade }) => {
+    const pixels = nativeImage.createFromBuffer(Buffer.from(png, 'base64')).toBitmap();
+    let shaded = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] === shade && pixels[i + 1] === shade && pixels[i + 2] === shade) shaded++;
+    }
+    return shaded * 4 / pixels.length;
+  }, { png: screenshot.toString('base64'), shade });
+  expect(coverage).toBeGreaterThan(0.25);
+}
+
 (async () => {
   const stage = path.join(root, 'test-results');
   await fs.mkdir(stage, { recursive: true });
@@ -90,19 +116,25 @@ async function dragWord(page, bubble, word, duringDrag) {
     await expect.poll(() => page.evaluate(() => realtime.isConnected())).toBe(true);
     const bubble = item => page.locator(`[data-message-id="${item.id}"].self .bubble`);
     const selection = () => page.evaluate(() => window.getSelection().toString());
-    const copy = page.getByRole('button', { name: '선택한 메시지 텍스트 복사' });
     const sendEvent = (event, item) => socket.send(JSON.stringify({ event, seq: seq++, data: { post: JSON.stringify(item) }, broadcast: { channel_id: channel.id } }));
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
     await dragWord(page, bubble(plain), '복사할문구');
     await expect.poll(selection).toBe('복사할문구');
-    await expect(copy).toBeVisible();
+    await expectHighlight(page, app, bubble(plain), true);
+    await expect(page.locator('#message-copy-selection')).toHaveCount(0);
     await page.evaluate(() => document.addEventListener('copy', event => {
       document.body.dataset.copied = window.getSelection().toString();
       event.preventDefault();
     }, { once: true }));
     await page.keyboard.press('ControlOrMeta+c');
     await expect(page.locator('body')).toHaveAttribute('data-copied', '복사할문구');
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'dark';
+      document.getElementById('chat-pane').style.setProperty('--accent', '#18284c');
+    });
     await dragWord(page, bubble(linked), '링크');
     await expect.poll(selection).toBe('링크');
+    await expectHighlight(page, app, bubble(linked).getByRole('button', { name: '자료 링크 이름' }), false);
     await expect.poll(() => app.evaluate(() => globalThis.messageCopyOpenedUrl)).toBeUndefined();
     await bubble(linked).getByRole('button', { name: '자료 링크 이름' }).click();
     await expect.poll(() => app.evaluate(() => globalThis.messageCopyOpenedUrl)).toBe('https://example.invalid/');
@@ -115,10 +147,15 @@ async function dragWord(page, bubble, word, duringDrag) {
     sendEvent('post_edited', { ...incoming, message: '수정된 새 글', edit_at: Date.now() });
     await expect(page.locator('#messages')).toContainText('수정된 새 글');
     await expect.poll(selection).toBe('복사할문구');
-    await copy.click();
+    const point = await page.evaluate(() => {
+      const rect = window.getSelection().getRangeAt(0).getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    });
+    await page.mouse.click(point.x, point.y, { button: 'right' });
+    await page.getByRole('menuitem', { name: '선택한 텍스트 복사', exact: true }).click();
     await expect.poll(() => app.evaluate(() => globalThis.messageCopyTestText)).toBe('복사할문구');
     await expect(page.locator('#toast')).toContainText('선택한 텍스트를 복사했습니다.');
-    console.log('PASS: plain and link selection, copy shortcut and one-click copy, incoming post during drag and edit after selection');
+    console.log('PASS: plain and link selection without a floating copy button, shortcut and context menu copy, incoming post during drag and edit after selection');
   } finally {
     await app?.close().catch(() => {});
     for (const connection of websocket.clients) connection.terminate();

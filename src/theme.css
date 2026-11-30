@@ -94,6 +94,16 @@ body:not(.floating) .shell{grid-template-columns:64px 320px minmax(0,1fr)}
 .bubble{padding:8px 12px;border-radius:5px 16px 16px 16px;line-height:1.6;box-shadow:0 1px 1.5px color-mix(in srgb,var(--shadow) 9%,transparent)}
 .bubble.rich-text{user-select:text;cursor:text}
 .self .bubble{border-radius:16px 5px 16px 16px;box-shadow:0 1px 1.5px color-mix(in srgb,var(--shadow) 12%,transparent)}
+.self .bubble.rich-text{--selection-surface:var(--accent)}
+.self .bubble.rich-text .message-code{--selection-surface:#263143}
+.self .bubble.rich-text .message-mention,.self .bubble.rich-text .message-table{--selection-surface:light-dark(#ffffff,#181a1d)}
+.self .bubble.rich-text::selection,.self .bubble.rich-text *::selection{background-color:#203a65;color:#ffffff}
+@supports (color:contrast-color(white)){
+  .self .bubble.rich-text::selection,.self .bubble.rich-text *::selection{
+    background-color:contrast-color(var(--selection-surface));
+    color:contrast-color(contrast-color(var(--selection-surface)));
+  }
+}
 .message.continued .bubble{border-radius:16px}
 .message time{font-size:9.5px;color:color-mix(in srgb,var(--pane-ink,var(--ink)) 45%,transparent)}
 .date-divider{padding:4px 12px;background:color-mix(in srgb,var(--surface) 72%,transparent);color:var(--ink-2);font-size:10.5px;font-weight:550;box-shadow:none}
@@ -136,8 +146,6 @@ input::placeholder,textarea::placeholder{color:var(--ink-3)}
 .segmented button small{color:var(--ink-3)}
 .segmented button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px color-mix(in srgb,var(--shadow) 14%,transparent),0 0 0 1px var(--line)}
 .message-context-menu{border-color:var(--line);background:var(--surface);color:var(--ink)}
-.message-copy-selection{position:fixed;z-index:19;padding:5px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);font-size:12px;box-shadow:0 4px 12px color-mix(in srgb,var(--shadow) 18%,transparent)}
-.message-copy-selection:hover,.message-copy-selection:focus-visible{background:var(--accent);color:var(--accent-ink)}
 #toast{border-radius:12px;padding:11px 18px}
 .empty,.empty-pane p{color:var(--ink-3)}
 

@@ -5,7 +5,8 @@ const composer = (() => {
   const cleanError = error => error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
   const list = channel => attachments.get(channel) || [];
   const format = message => RichText.render(message, custom, aliases);
-  const composingInputs = new WeakSet(), composingEnter = new WeakSet();
+  const composingInputs = new WeakSet(), composingEnter = new WeakMap();
+  const compositionEnterWindowMs = 100;
   const failedDrafts = new Map();
   const isEnter = event => event.key === 'Enter' || event.code === 'Enter' || event.code === 'NumpadEnter';
 
@@ -31,11 +32,20 @@ const composer = (() => {
   // Keep the composition-confirming Enter out of both the mention picker and the send handler.
   document.addEventListener('keydown', event => {
     const input = event.target;
-    if (input.id !== 'message-input' || !isEnter(event)) return;
+    if (input.id !== 'message-input') return;
+    if (!isEnter(event)) {
+      composingEnter.delete(input);
+      return;
+    }
     if (event.isComposing || event.keyCode === 229 || composingInputs.has(input)) {
-      composingEnter.add(input);
+      composingEnter.set(input, event.timeStamp);
       event.stopImmediatePropagation();
-    } else if (composingEnter.delete(input) || (event.repeat && !event.shiftKey)) {
+      return;
+    }
+    // A missing IME keyup must not block the next separately pressed Enter.
+    const previousEnter = composingEnter.get(input);
+    composingEnter.delete(input);
+    if ((previousEnter !== undefined && event.timeStamp - previousEnter <= compositionEnterWindowMs) || (event.repeat && !event.shiftKey)) {
       event.preventDefault();
       event.stopImmediatePropagation();
     }
@@ -98,7 +108,9 @@ const composer = (() => {
     };
     input.addEventListener('compositionstart', () => composingInputs.add(input));
     input.addEventListener('compositionend', finishComposition);
-    input.addEventListener('keyup', event => { if (isEnter(event)) composingEnter.delete(input); });
+    input.addEventListener('keyup', event => {
+      if (isEnter(event) || event.key === 'Process' || event.keyCode === 229) composingEnter.delete(input);
+    });
     input.addEventListener('blur', () => { composingEnter.delete(input); finishComposition(); });
     input.addEventListener('input', () => { $('#composer-preview').innerHTML = format(input.value); });
     input.addEventListener('paste', event => {
