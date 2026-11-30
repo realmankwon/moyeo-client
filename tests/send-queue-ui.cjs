@@ -70,10 +70,21 @@ const root=path.resolve(__dirname,'..'),id=letter=>letter.repeat(26),me=id('a'),
   await compose('한');
   await expect(input).toHaveValue('한');
   // macOS Korean IME may deliver a second Enter keydown after committing the same key press.
+  await input.evaluate(box => {
+   window.imeEnterTrace = [];
+   for (const type of ['keydown', 'keyup', 'compositionend']) {
+    window.addEventListener(type, event => {
+     if (event.target !== box || window.imeEnterTrace.length >= 12) return;
+     const { key, code, keyCode, isComposing, timeStamp } = event;
+     window.imeEnterTrace.push({ type, key, code, keyCode, isComposing, timeStamp });
+    }, true);
+   }
+  });
   await confirmComposition();
   await commit('한글');
   await page.keyboard.press('Enter');
-  await expect(input).toHaveValue('한글');
+  try { await expect(input).toHaveValue('한글'); }
+  catch (error) { console.error('IME event trace', await page.evaluate(() => window.imeEnterTrace)); throw error; }
   assert.deepEqual(received, ['앞선 메시지']);
   await page.keyboard.press('Enter');
   await expect(bubbles.last()).toHaveText('한글');
@@ -100,7 +111,7 @@ const root=path.resolve(__dirname,'..'),id=letter=>letter.repeat(26),me=id('a'),
   await compose('잠');
   await confirmComposition();
   await commit('잠시 후 전송');
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(300);
   await page.keyboard.press('Enter');
   await expect(input).toHaveValue('', { timeout: 1000 });
   await expect(bubbles.last()).toHaveText('잠시 후 전송');

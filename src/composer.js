@@ -6,7 +6,7 @@ const composer = (() => {
   const list = channel => attachments.get(channel) || [];
   const format = message => RichText.render(message, custom, aliases);
   const composingInputs = new WeakSet(), composingEnter = new WeakMap();
-  const compositionEnterWindowMs = 100;
+  const compositionEnterWindowMs = 250;
   const failedDrafts = new Map();
   const isEnter = event => event.key === 'Enter' || event.code === 'Enter' || event.code === 'NumpadEnter';
 
@@ -34,7 +34,7 @@ const composer = (() => {
     const input = event.target;
     if (input.id !== 'message-input') return;
     if (!isEnter(event)) {
-      composingEnter.delete(input);
+      if (!event.isComposing && event.key !== 'Process' && event.keyCode !== 229) composingEnter.delete(input);
       return;
     }
     if (event.isComposing || event.keyCode === 229 || composingInputs.has(input)) {
@@ -99,8 +99,9 @@ const composer = (() => {
       if (!active) $('#message-input').focus();
     };
     const input = $('#message-input');
-    const finishComposition = () => {
+    const finishComposition = event => {
       composingInputs.delete(input);
+      if (event?.type === 'compositionend' && composingEnter.has(input)) composingEnter.set(input, event.timeStamp);
       if (!failedDrafts.has(channel)) return;
       const epoch = state.generation;
       // Let the native input method apply its final text before updating the draft.
