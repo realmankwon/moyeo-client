@@ -2,6 +2,9 @@ const {_electron:electron,expect}=require('@playwright/test');const fs=require('
 const root=path.resolve(__dirname,'..'),me='a'.repeat(26),other='b'.repeat(26),room='c'.repeat(26),team='d'.repeat(26),emojiId='e'.repeat(26);
 (async()=>{
  const apps=[],pages=[],requests=[],uploads=[];let image,defaultImage,blocked=false,version=100;
+ const issuedId='w'.repeat(26), otherTokenId='t'.repeat(26), secret='new-test-token-value';
+ const accountTokens=new Map([[otherTokenId,{id:otherTokenId,user_id:other,description:'다른 계정 토큰',is_active:true,token:'other-test-secret'}]]);
+ let tokensEnabled=true, tokenPermission=true, tokenMaxDays='14';
  const users=new Map([[me,{id:me,username:'alice',nickname:'앨리스',email:'alice@example.com',roles:'system_user',last_picture_update:0,props:{},mfa_secret:'never-return-this'}],[other,{id:other,username:'bob',nickname:'밥',email:'bob@example.com',roles:'system_user',last_picture_update:0,props:{}}]]);
  const channel={id:room,type:'D',name:me+'__'+other,last_post_at:Date.now()-1000},posts=Array.from({length:30},(_,i)=>({id:String(1000+i).padStart(26,'0'),channel_id:room,user_id:i%2?other:me,message:'검증 메시지 '+i,create_at:Date.now()-60000+i*1000}));let websocket;
  const broadcast=user=>{for(const socket of websocket.clients)if(socket.readyState===1&&socket.authenticated)socket.send(JSON.stringify({event:'user_updated',data:{user:JSON.stringify(user)},seq:socket.sequence++}));};
@@ -12,6 +15,21 @@ const root=path.resolve(__dirname,'..'),me='a'.repeat(26),other='b'.repeat(26),r
   else if(route==='/api/v4/users/me/channels')data=[channel];
   else if(route==='/api/v4/users/me/teams')data=[];
   else if(route==='/api/v4/users/me/preferences'||route==='/api/v4/emoji')data=[];
+  else if(route==='/api/v4/config/client')data={EnableUserAccessTokens:String(tokensEnabled),...(tokenMaxDays===null?{}:{MaximumPersonalAccessTokenLifetimeDays:tokenMaxDays})};
+  else if(route===`/api/v4/users/${id}/tokens`){
+   if(!tokenPermission){res.statusCode=403;return res.end('{}');}
+   if(req.method==='POST'){
+    assert.equal(tokensEnabled,true);
+    assert.deepEqual(Object.keys(body).sort(),tokenMaxDays===null?['description']:['description','expires_at']);
+    if(tokenMaxDays!==null)assert.ok(body.expires_at>=Date.now()+6.99*86400000&&body.expires_at<=Date.now()+7*86400000);
+    data={id:issuedId,user_id:id,description:body.description,is_active:true,expires_at:body.expires_at,token:secret};
+    accountTokens.set(issuedId,data);res.statusCode=201;
+   }else{assert.equal(url.searchParams.get('per_page'),'50');data=[...accountTokens.values()].filter(item=>item.user_id===id);}
+  }else if(route.startsWith('/api/v4/users/tokens/')){
+   const action=route.split('/').at(-1);
+   if(req.method==='GET')data=accountTokens.get(action)??{};
+   else{const token=accountTokens.get(body.token_id);assert.equal(token.user_id,id);if(action==='revoke')accountTokens.delete(token.id);else token.is_active=action==='enable';data={status:'OK'};}
+  }
   else if(route==='/api/v4/users/ids')data=body.map(user=>users.get(user));
   else if(route==='/api/v4/channels/'+room+'/posts')data={order:posts.map(post=>post.id),posts:Object.fromEntries(posts.map(post=>[post.id,post]))};
   else if(route==='/api/v4/channels/'+room)data=channel;
@@ -56,6 +74,50 @@ const root=path.resolve(__dirname,'..'),me='a'.repeat(26),other='b'.repeat(26),r
   await a.locator('#account-custom-status-form [name=text]').fill('재로그인 후 상태');await a.locator('#account-custom-status-form [type=submit]').click();await expect(a.locator('#account-custom-status-result')).toContainText('서버에 저장');await a.locator('#account-settings-close').click();await a.locator('#logout').click();await login(a,'alice');await a.locator('.rail-bottom [data-profile="'+me+'"]').click();await a.locator('#profile-edit').click();await expect(a.locator('#account-custom-status-form [name=text]')).toHaveValue('재로그인 후 상태');
   blocked=true;await a.locator('#account-custom-status-form [name=text]').fill('저장 실패 시 유지');await a.locator('#account-custom-status-form [type=submit]').click();await expect(a.locator('#account-custom-status-result')).toContainText('비활성화');await expect(a.locator('#account-custom-status-form [name=text]')).toHaveValue('저장 실패 시 유지');assert.equal(JSON.parse(users.get(me).props.customStatus).text,'재로그인 후 상태');
   assert.ok(requests.filter(item=>/\/users\/[a-z0-9]{26}\/(?:image|status\/custom)$/.test(item.route)&&item.method!=='GET').every(item=>item.route.includes('/'+item.id+'/')));
+  const account=a.locator('#account-settings-dialog'), tokenStatus=account.locator('#account-token-status');
+  const tokenForm=account.locator('#account-token-form'), tokenValue=account.getByLabel('발급된 토큰 값');
+  const tokenList=account.locator('#account-token-list');
+  await account.getByText('개인 액세스 토큰',{exact:true}).click();
+  await expect(account.locator('#account-token-policy')).toContainText('최대 14일');
+  await expect(tokenList).toContainText('발급한 토큰이 없습니다');
+  await tokenForm.getByLabel('토큰 설명').fill('업무 알림 연동');
+  await tokenForm.getByLabel('만료 기간 (일)').fill('7');
+  await tokenForm.getByRole('button',{name:'토큰 발급'}).click();
+  await expect(tokenValue).toHaveValue(secret);
+  await expect(tokenList).toContainText('업무 알림 연동');
+  const listed=await a.evaluate(()=>window.messenger.listAccountTokens());
+  assert.equal(Object.hasOwn(listed.tokens[0],'token'),false);
+  assert.equal(JSON.stringify(listed).includes(secret),false);
+  await apps[0].evaluate(({clipboard})=>{clipboard.writeText=async text=>{globalThis.copiedAccountToken=text;};});
+  await account.getByRole('button',{name:'토큰 복사'}).click();
+  await expect(tokenStatus).toContainText('토큰 값을 복사했습니다');
+  assert.equal(await apps[0].evaluate(()=>globalThis.copiedAccountToken),secret);
+  await account.getByRole('button',{name:'값 닫기'}).click();
+  await expect(tokenValue).toHaveValue('');
+  await assert.rejects(a.evaluate(id=>window.messenger.changeAccountToken(id,'revoke'),otherTokenId),/내 계정의 토큰만/);
+  assert.ok(accountTokens.has(otherTokenId));
+  a.once('dialog',dialog=>dialog.accept());
+  await tokenList.getByRole('button',{name:'비활성화',exact:true}).click();
+  await expect(tokenList.getByRole('button',{name:'활성화',exact:true})).toBeVisible();
+  await tokenList.getByRole('button',{name:'활성화',exact:true}).click();
+  await expect(tokenList.getByRole('button',{name:'비활성화',exact:true})).toBeVisible();
+  a.once('dialog',dialog=>dialog.accept());
+  await tokenList.getByRole('button',{name:'폐기',exact:true}).click();
+  await expect(tokenList).toContainText('발급한 토큰이 없습니다');
+  tokensEnabled=false;tokenPermission=false;
+  await account.getByRole('button',{name:'새로고침'}).click();
+  await expect(tokenForm.getByRole('button',{name:'토큰 발급'})).toBeDisabled();
+  await expect(tokenStatus).toContainText('설정과 계정 권한');
+  tokensEnabled=true;tokenPermission=true;tokenMaxDays=null;
+  await account.getByRole('button',{name:'새로고침'}).click();
+  await expect(tokenForm.getByRole('button',{name:'토큰 발급'})).toBeEnabled();
+  await expect(tokenForm.getByLabel('만료 기간 (일)')).toBeHidden();
+  await tokenForm.getByLabel('토큰 설명').fill('이전 서버 호환');
+  await tokenForm.getByRole('button',{name:'토큰 발급'}).click();
+  await expect(tokenValue).toHaveValue(secret);
+  await account.getByRole('button',{name:'계정 설정 닫기'}).click();
+  await expect(tokenValue).toHaveValue('');
+  console.log('PASS: personal access token limits, one-time reveal and copy, owner checks, deactivate/reactivate/revoke, disabled-server feedback, and older-server issuance');
   console.log('PASS: profile picture choose/cancel/preview/multipart upload/reset; Unicode status and native/custom emoji selection, expiry, name badges, two-process user updates/reconnect recovery, cached-avatar refresh, preserved peer draft/scroll, persistence and disabled-feature errors');
  }finally{for(const app of apps.reverse())await app.close();for(const socket of websocket.clients)socket.terminate();websocket.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 })().catch(error=>{console.error(error);process.exitCode=1;});

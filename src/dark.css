@@ -420,6 +420,12 @@
 :where(:root[data-theme="dark"]) .status-emoji-choose{background:#232d3f;border:1px solid #2f3844}
 :where(:root[data-theme="dark"]) .account-field select{border:1px solid #303944;background:#181a1d}
 :where(:root[data-theme="dark"]) #status-text-count{color:#75869a}
+:where(:root[data-theme="dark"]) .account-token-section:first-child{border-top:0}
+:where(:root[data-theme="dark"]) .account-token-controls{border:0}
+:where(:root[data-theme="dark"]) .account-token-result{border:1px solid var(--line);background:var(--surface-2)}
+:where(:root[data-theme="dark"]) .account-token-row{border-bottom:1px solid var(--line)}
+:where(:root[data-theme="dark"]) .account-token-row small{color:var(--ink-2)}
+:where(:root[data-theme="dark"]) .account-token-actions .danger{color:var(--danger)}
 /* rooms.css */
 :where(:root[data-theme="dark"]) .row-detail .badge{background:#f0635c;color:#181a1d}
 :where(:root[data-theme="dark"]) .row-detail .badge.badge-mention{background:#e2433b;box-shadow:0 0 0 2px #4b211d}

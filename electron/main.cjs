@@ -115,6 +115,10 @@ if (singleInstance) app.whenReady().then(async () => {
   handle('chooseProfileImage',async()=>{const {epoch,id}=await accountService.current();const result=await dialog.showOpenDialog(chatWindows.owner()||win,{title:'프로필 사진 선택',properties:['openFile'],filters:[{name:'이미지',extensions:['png','jpg','jpeg','webp','gif','bmp']}]});accountService.assert(epoch,id);if(result.canceled||!result.filePaths[0])return null;const stat=await fs.stat(result.filePaths[0]);if(!stat.isFile()||stat.size>10*1024*1024)throw Error('프로필 사진은 10MB 이하의 이미지를 선택해 주세요.');const image=nativeImage.createFromBuffer(await fs.readFile(result.filePaths[0]));if(image.isEmpty())throw Error('이 이미지 형식을 읽을 수 없습니다. PNG나 JPG 파일을 선택해 주세요.');const size=image.getSize();if(size.width*size.height>40000000)throw Error('이미지 해상도가 너무 큽니다. 작은 이미지로 다시 선택해 주세요.');const side=Math.min(size.width,size.height),bytes=image.crop({x:Math.floor((size.width-side)/2),y:Math.floor((size.height-side)/2),width:side,height:side}).resize({width:512,height:512,quality:'best'}).toPNG();return accountService.stagePicture(bytes,epoch,id);});
   for(const [name,method]of [['saveProfileImage','savePicture'],['resetProfileImage','resetPicture'],['saveCustomStatus','customStatus'],['clearCustomStatus','clearCustomStatus']])handle(name,async value=>{const user=await accountService[method](value);chatWindows.broadcast('account:profile-updated',user);return user;});
   handle('changeAccountPassword',(currentPassword,newPassword)=>accountService.password(currentPassword,newPassword));
+  handle('accountTokenPolicy', () => accountService.accessTokenPolicy());
+  handle('listAccountTokens', page => accountService.listAccessTokens(page));
+  handle('createAccountToken', (description, days) => accountService.createAccessToken(description, days));
+  handle('changeAccountToken', (tokenId, action) => accountService.changeAccessToken(tokenId, action));
   handle('pinnedPosts',channel=>client.request('/channels/'+require('./client.cjs').validId(channel)+'/pinned').then(result=>result.data));
   handle('setPostPin',async(id,pinned)=>{if(typeof pinned!=='boolean')throw Error('핀 상태를 확인해 주세요.');const epoch=client.mediaKey;require('./client.cjs').validId(id);await client.request('/posts/'+id+(pinned?'/pin':'/unpin'),{method:'POST'});if(epoch!==client.mediaKey)throw Error('계정이 변경되었습니다.');const post=await client.post(id);if(epoch!==client.mediaKey)throw Error('계정이 변경되었습니다.');chatWindows.broadcast('chat:realtime',{type:'post_edited',post});return post;});
   app.on('before-quit',()=>systemConsole.close());
@@ -142,7 +146,7 @@ if (singleInstance) app.whenReady().then(async () => {
   handle('gifReload', () => { giphy.reset(); });
   for (const method of ['post', 'thread', 'editPost', 'deletePost', 'postLink', 'sharePost']) handle(method, (...args) => client[method](...args));
   for (const method of ['reactions', 'setReaction']) handle(method, (...args) => client[method](...args));
-  handle('copyText', text => { if (typeof text !== 'string' || text.length > 100000) throw new Error('복사할 내용을 확인해 주세요.'); clipboard.writeText(text); });
+  handle('copyText', text => { if (typeof text !== 'string' || text.length > 100000) throw new Error('복사할 내용을 확인해 주세요.'); return clipboard.writeText(text); });
   let incomingCount = 0;
   handle('notifyIncoming', value => {
     if(chatWindows.actor()?.floating)return;

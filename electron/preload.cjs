@@ -23,6 +23,7 @@ api.getConsoleAccess=()=>ipcRenderer.invoke('getConsoleAccess');
 api.admin=(action,params)=>ipcRenderer.invoke('admin',action,params);
 api.openSystemConsole=section=>ipcRenderer.invoke('openSystemConsole',section);
 for(const name of ['chooseProfileImage','saveProfileImage','resetProfileImage','saveCustomStatus','clearCustomStatus','accountProfile','saveAccountProfile','changeAccountPassword','pinnedPosts','setPostPin'])api[name]=(...args)=>ipcRenderer.invoke(name,...args);
+for (const name of ['accountTokenPolicy', 'listAccountTokens', 'createAccountToken', 'changeAccountToken']) api[name] = (...args) => ipcRenderer.invoke(name, ...args);
 api.onAccountProfile=listener=>{const handler=(_event,user)=>listener(user);ipcRenderer.on('account:profile-updated',handler);return()=>ipcRenderer.removeListener('account:profile-updated',handler);};
 api.onAccountLogout=listener=>{const handler=()=>listener();ipcRenderer.on('account:logout',handler);return()=>ipcRenderer.removeListener('account:logout',handler);};
 api.sendTyping = (channel,parent) => ipcRenderer.invoke('sendTyping',channel,parent);
