@@ -291,6 +291,8 @@
 :where(:root[data-theme="dark"]) .mention-popup small{color:#687a92}
 :where(:root[data-theme="dark"]) .history-sentinel{color:#687789}
 :where(:root[data-theme="dark"]) .command-option-icon{background:#182648;color:#94a8ca}
+:where(:root[data-theme="dark"]) #command-team-picker select{border:1px solid #313843;background:#181a1d;color:#a5b1c3}
+:where(:root[data-theme="dark"]) .command-lookup-status{color:#8493ad}
 /* search.css */
 :where(:root[data-theme="dark"]) .search-options{color:#6f7c90}
 :where(:root[data-theme="dark"]) .search-options select{border:1px solid #313844;background:#181a1d;color:#8496ac}
@@ -433,6 +435,13 @@
 :where(:root[data-theme="dark"]) .admin-user-menu{border:1px solid var(--line);background:var(--surface);color:var(--ink);box-shadow:0 8px 24px color-mix(in srgb,var(--shadow) 16%,transparent)}
 :where(:root[data-theme="dark"]) .admin-user-menu button:hover:not(:disabled),:where(:root[data-theme="dark"]) .admin-user-menu button:focus-visible{background:var(--surface-2)}
 :where(:root[data-theme="dark"]) .admin-user-menu button.danger,:where(:root[data-theme="dark"]) .admin-member button.danger{color:var(--danger)}
+:where(:root[data-theme="dark"]) .integration-controls{border:0}
+:where(:root[data-theme="dark"]) .integration-tabs button[aria-pressed=true]{background:#645a21;border-color:#e6cb6a;color:#ebdc91}
+:where(:root[data-theme="dark"]) #integration-team{border:1px solid #303944;background:#181a1d;color:#acb7c8}
+:where(:root[data-theme="dark"]) .integration-row{border-top:1px solid #2e363f}
+:where(:root[data-theme="dark"]) .integration-row small,:where(:root[data-theme="dark"]) .integration-row p{color:#8394a9}
+:where(:root[data-theme="dark"]) #integration-form textarea{border:1px solid #303944;background:#181a1d;color:#acb7c8}
+:where(:root[data-theme="dark"]) .integration-secret{border:1px solid #303944;background:#242c39}
 /* rooms.css */
 :where(:root[data-theme="dark"]) .row-detail .badge{background:#f0635c;color:#181a1d}
 :where(:root[data-theme="dark"]) .row-detail .badge.badge-mention{background:#e2433b;box-shadow:0 0 0 2px #4b211d}

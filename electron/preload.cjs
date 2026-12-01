@@ -21,6 +21,8 @@ api.getRealtimeStatus=()=>ipcRenderer.invoke('getRealtimeStatus');
 api.onRealtime=listener=>{const handler=(_event,data)=>listener(data);ipcRenderer.on('chat:realtime',handler);return()=>ipcRenderer.removeListener('chat:realtime',handler);};
 api.getConsoleAccess=()=>ipcRenderer.invoke('getConsoleAccess');
 api.admin=(action,params)=>ipcRenderer.invoke('admin',action,params);
+api.manageIntegration=(kind,action,params)=>ipcRenderer.invoke('manageIntegration',kind,action,params);
+api.integrationAccess=()=>ipcRenderer.invoke('integrationAccess');
 api.openSystemConsole=section=>ipcRenderer.invoke('openSystemConsole',section);
 for(const name of ['chooseProfileImage','saveProfileImage','resetProfileImage','saveCustomStatus','clearCustomStatus','accountProfile','saveAccountProfile','changeAccountPassword','pinnedPosts','setPostPin'])api[name]=(...args)=>ipcRenderer.invoke(name,...args);
 for (const name of ['accountTokenPolicy', 'listAccountTokens', 'createAccountToken', 'changeAccountToken']) api[name] = (...args) => ipcRenderer.invoke(name, ...args);

@@ -538,9 +538,10 @@ function openSettings() {
   dialog.showModal();
 }
 async function logout(skipServer = false) {
-  serverSettings.reset();messagePins.reset();rooms.reset();collections.reset();
+  serverSettings.reset();integrations.reset();messagePins.reset();rooms.reset();collections.reset();
   historyCleanup();historyPositionCleanup();state.historyLoading=false;
   if(typeof mentions!=='undefined')mentions.reset();
+  slashCommands.reset();
   if(typeof realtime!=='undefined')realtime.reset();
   if(typeof messageSearch!=='undefined')messageSearch.reset();
   messageNavigation.reset();

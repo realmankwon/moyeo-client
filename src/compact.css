@@ -42,3 +42,9 @@ body.floating .shell{grid-template-columns:minmax(0,1fr)}body.floating .rail,bod
 .status-dot.offline{background:#cf8f7b}
 .mention-popup{position:absolute;bottom:calc(100% + 6px);left:14px;right:14px;max-width:430px;max-height:280px;overflow:auto;background:#fff;color:#3c4c64;border:1px solid #dce3ed;border-radius:11px;box-shadow:0 8px 35px #23344b2b;z-index:9;padding:5px}.mention-popup[hidden]{display:none}.mention-popup>button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px;border-radius:7px}.mention-popup>button.active,.mention-popup>button:hover{background:#eef3ff}.mention-popup>button>span:nth-child(2){display:grid;gap:3px;min-width:0}.mention-popup strong{font-size:12px;font-weight:650}.mention-popup small{font-size:10px;color:#8998ab}.mention-popup .mention-outside{margin-left:auto;font-size:9px;white-space:nowrap}.history-sentinel{text-align:center;color:#929eac;font-size:10px;padding:8px 0 12px;min-height:28px}
 .command-option-icon{display:grid;place-items:center;flex:0 0 30px;height:30px;border-radius:7px;background:#eef3ff;color:#415983;font-weight:700}
+#command-team-picker{display:flex;align-items:center;gap:5px;margin-left:6px;min-width:0;font-size:11px}
+#command-team-picker[hidden]{display:none}
+.format-toolbar:has(#command-team-picker:not([hidden])){flex-wrap:wrap}
+#command-team-picker span{white-space:nowrap}
+#command-team-picker select{min-width:0;max-width:160px;padding:3px 5px;border:1px solid #dce3ed;border-radius:5px;background:#fff;color:#3c4c64;font:inherit}
+.command-lookup-status{color:#5d708f}

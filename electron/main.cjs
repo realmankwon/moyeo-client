@@ -21,6 +21,7 @@ const { importLegacyData } = require('./migrate-data.cjs');
 const { quitForInstall } = require('./install-exit.cjs');
 const { AccountService } = require('./account.cjs');
 const { AdminService } = require('./admin.cjs');
+const { integrationAccess, manageIntegration } = require('./integrations.cjs');
 const { configureNotifications } = require('./notifications.cjs');
 const { appIconPath } = require('./icons.cjs');
 // Keep the existing app-data path and macOS encryption identity across installer builds.
@@ -108,6 +109,11 @@ if (singleInstance) app.whenReady().then(async () => {
   handle('getConsoleAccess',()=>systemConsole.access());
   handle('openSystemConsole',section=>systemConsole.open(section));
   const adminService=new AdminService(client);
+  handle('integrationAccess', () => chatWindows.actor()?.floating ? null : integrationAccess(client));
+  handle('manageIntegration', (kind, action, params) => {
+    if (chatWindows.actor()?.floating) throw Error('통합 관리는 메인 창에서 열어 주세요.');
+    return manageIntegration(client, kind, action, params);
+  });
   handle('admin',(action,params)=>{if(chatWindows.actor()?.floating)throw Error('서버 관리는 메인 창에서 열어 주세요.');return adminService.run(action,params);});
   const accountService=new AccountService(client);
   handle('accountProfile',()=>accountService.profile());

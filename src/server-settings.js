@@ -2,7 +2,7 @@ const serverSettings=(()=>{
  let ticket=0;
  const clean=error=>error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/,'');
  const sections=[['users','사용자·역할 관리','사용자 검색, 관리자 역할 부여, 계정 활성화·세션·팀 관리'],['channels','채널 관리','공개·비공개 변경, 보관, 멤버 추가·제거와 채널 역할'],['storage','파일 저장소','서버의 로컬 디렉터리·S3 저장소·첨부 크기 설정'],['smtp','SMTP 메일','서버 메일 호스트·인증·TLS 설정과 테스트 메일'],['teams','팀 관리','서버의 팀과 멤버 관리'],['permissions','권한 설정','서버가 제공하는 역할·권한 정책'],['logs','서버 로그','운영 로그 확인'],['license','에디션·라이선스','서버 에디션과 사용 가능한 기능'],['web','웹 서버','사이트 주소와 서버 연결 설정']];
- function mount(dialog){if(!state.me||state.demo)return;const epoch=state.generation;const intro=$('.dialog-intro',dialog);intro.textContent='이 기기의 앱 설정, 내 계정 설정, 서버 전체 관리를 구분해 사용할 수 있습니다.';
+ function mount(dialog){if(!state.me||state.demo)return;const epoch=state.generation;const intro=$('.dialog-intro',dialog);intro.textContent='이 기기와 계정의 설정을 관리합니다.';
  intro.insertAdjacentHTML('afterend',`
    <section class="settings-scopes settings-scope-actions">
      <button type="button" class="secondary" id="open-account-tokens">
@@ -10,12 +10,19 @@ const serverSettings=(()=>{
        <span class="account-token-shortcut-arrow" aria-hidden="true">›</span>
      </button>
      <button type="button" class="secondary" id="open-account-settings"><strong>내 계정 설정</strong><small>프로필·비밀번호 · 서버의 내 계정에 적용</small></button>
+     ${isFloating ? '' : '<button type="button" class="secondary" id="open-integrations" disabled hidden><strong>통합 관리</strong><small>웹훅·슬래시 명령어·봇 계정</small></button>'}
      <button type="button" class="secondary" id="open-server-management" disabled hidden><strong>서버 전체 관리</strong><small>사용자·역할·채널·저장소·SMTP</small></button>
      <p id="console-access-description">관리자 권한을 확인하는 중…</p>
    </section>
    <h3 class="device-settings-title">이 기기의 앱 설정</h3>`);
  $('#open-account-tokens',dialog).onclick=()=>{dialog.close();openAccount({tokens:true});};
  $('#open-account-settings',dialog).onclick=()=>{dialog.close();openAccount();};
+ const integrationButton = $('#open-integrations',dialog);
+ if (integrationButton) api.integrationAccess().then(access => {
+   if (!integrationButton.isConnected || !dialog.open || epoch !== state.generation || !integrations.availableKinds(access).length) return;
+   integrationButton.disabled = integrationButton.hidden = false;
+   integrationButton.onclick = () => { dialog.close(); integrations.open(access); };
+ }).catch(() => { /* Keep the shortcut hidden until the server confirms access. */ });
  $('#open-server-management',dialog).onclick=()=>{dialog.close();openManagement();};
  api.getConsoleAccess().then(access=>{if(epoch!==state.generation||!dialog.open||!$('#open-server-management'))return;$('#open-server-management').hidden=!access.available;$('#open-server-management').disabled=!access.available;$('#console-access-description').textContent=access.available?'서버 전체 관리는 현재 시스템 관리자 계정으로 사용할 수 있습니다.':'서버 전체 관리는 시스템 관리자 역할이 있는 계정만 사용할 수 있습니다.';}).catch(error=>{if(epoch===state.generation&&$('#console-access-description'))$('#console-access-description').textContent=clean(error);});
  }

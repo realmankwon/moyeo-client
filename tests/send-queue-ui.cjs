@@ -3,16 +3,31 @@
 const {_electron:electron,expect}=require('@playwright/test');
 const fs=require('node:fs/promises'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
 const {WebSocketServer}=require('ws');
-const root=path.resolve(__dirname,'..'),id=letter=>letter.repeat(26),me=id('a'),team=id('t'),home=id('h');
+const root=path.resolve(__dirname,'..'),id=letter=>letter.repeat(26),me=id('a'),team=id('t'),home=id('h'),secondTeam=id('u'),group=id('g');
 (async()=>{
- let next=100,app,websocket,delay=300,legacyCommands=false;const received=[],posts=[],commands=[],commandQueries=[];
- const rooms=[{id:home,team_id:team,type:'O',name:'home',display_name:'홈',last_post_at:Date.now()-1000,total_msg_count:0}];
+ let next=100,app,websocket,delay=300,legacyCommands=false,accessMode='none',accessChecks=0;const received=[],posts=[],commands=[],commandQueries=[];
+ const rooms=[{id:home,team_id:team,type:'O',name:'home',display_name:'홈',last_post_at:Date.now()-1000,total_msg_count:0},
+  {id:group,team_id:'',type:'G',name:'group',display_name:'그룹 대화 검증',last_post_at:0,total_msg_count:0}];
+ const catalogs={ '/hooks/incoming':new Map(), '/hooks/outgoing':new Map(), '/commands':new Map(), '/bots':new Map() };
+ const token='integration-fixture-token',botTokens=new Map();
  const server=http.createServer(async(req,res)=>{
   let raw='';for await(const part of req)raw+=part;const body=raw?JSON.parse(raw):{},url=new URL(req.url,'http://fixture'),route=url.pathname.replace('/api/v4','');res.setHeader('Content-Type','application/json');let data={};
+  const base=Object.keys(catalogs).find(key=>route===key||route.startsWith(key+'/'));
   if(route==='/users/login'){res.setHeader('Token','fixture');data={id:me,username:'tester'};}
   else if(route==='/users/me')data={id:me,username:'tester',roles:'system_user'};
   else if(route==='/users/me/channels')data=rooms;
-  else if(route==='/users/me/teams')data=[{id:team,display_name:'테스트 팀'}];
+  else if(route==='/users/me/teams')data=[{id:team,display_name:'테스트'},{id:secondTeam,display_name:'두 번째'}];
+  else if(route===`/users/${me}/teams/members`)data=[{team_id:team,user_id:me,roles:'team_user'},{team_id:secondTeam,user_id:me,roles:'custom_team_member'}];
+  else if(route==='/config/client')data={Version:'11.5.1',EnableIncomingWebhooks:'true',EnableOutgoingWebhooks:'true',EnableCommands:'true',EnableBotAccountCreation:'true'};
+  else if(route==='/roles/names'){
+   accessChecks++;
+   const permissions={
+    system_user:accessMode==='all'?['read_bots','manage_bots','create_bot']:[],
+    team_user:accessMode==='all'?['view_team','manage_own_incoming_webhooks','manage_own_outgoing_webhooks','manage_own_slash_commands']:['view_team','use_slash_commands'],
+    custom_team_member:accessMode==='command'?['view_team','manage_own_slash_commands']:['view_team'],
+   };
+   data=body.map(name=>({name,permissions:permissions[name]||[]}));
+  }
   else if(route==='/users/me/preferences'||route==='/emoji')data=[];
   else if(route==='/users/ids')data=body.map(key=>({id:key,username:'tester'}));
   else if(route==='/users/autocomplete')data={users:[{id:me,username:'tester'}]};
@@ -23,6 +38,10 @@ const root=path.resolve(__dirname,'..'),id=letter=>letter.repeat(26),me=id('a'),
    else data=query.user_input.startsWith('/ops ')?[{Complete:'ops report',Suggestion:'report',Description:'팀 보고서'}]:options.filter(item=>('/'+item.Complete).startsWith(query.user_input));
   }
   else if(route===`/teams/${team}/commands/autocomplete`)data=[{trigger:'help',auto_complete:true,auto_complete_desc:'도움말'},{trigger:'hidden',auto_complete:false}];
+  else if(route===`/teams/${secondTeam}/commands/autocomplete_suggestions`){
+   const input=url.searchParams.get('user_input');
+   data='/cowork'.startsWith(input)?[{Complete:'cowork',Suggestion:'cowork',Hint:'[your request]',Description:'Team Cowork'}]:[];
+  }
   else if(route==='/commands/execute'&&req.method==='POST'){
    commands.push(body);
    if(body.command==='/not-allowed'){res.statusCode=403;data={message:'실행 권한이 없습니다.'};}
@@ -32,12 +51,35 @@ const root=path.resolve(__dirname,'..'),id=letter=>letter.repeat(26),me=id('a'),
     data={response_type:'ephemeral',text:post.message};
    }
   }
+  else if(base){
+   const [key,action]=route.slice(base.length+1).split('/'),catalog=catalogs[base],item=catalog.get(key);
+   if(req.method==='GET'&&!key){
+    if(base==='/commands' && url.searchParams.get('custom_only')!=='true'){res.statusCode=400;data={message:'custom_only used incorrectly'};}
+    else data=[...catalog.values()];
+   }else if(req.method==='POST'&&!key){
+    const id=String(next++).padStart(26,'0');
+    data={...body,[base==='/bots'?'user_id':'id']:id,token};catalog.set(id,data);
+   }else if(!item){res.statusCode=404;data={message:'not found'};}
+   else if(req.method==='GET')data=item;
+   else if(req.method==='PUT'&&!action){Object.assign(item,body);data=item;}
+   else if(action==='regen_token'&&req.method===(base==='/commands'?'PUT':'POST'))data={token:'rotated-fixture-token'};
+   else if(req.method==='POST'&&['enable','disable'].includes(action)){item.delete_at=action==='disable'?Date.now():0;data=item;}
+   else if(req.method==='DELETE')catalog.delete(key);
+   else{res.statusCode=405;data={message:'invalid method'};}
+  }
+  else if(/^\/users\/[a-z0-9]{26}\/tokens$/.test(route)){
+   const user=route.split('/')[2];
+   if(req.method==='GET')data=[...botTokens.values()].filter(item=>item.user_id===user);
+   else {const id=String(next++).padStart(26,'0');data={id,user_id:user,is_active:true,description:body.description,token};botTokens.set(id,data);}
+  }
+  else if(route==='/users/tokens/revoke')botTokens.delete(body.token_id);
+  else if(route.startsWith('/users/tokens/'))data=botTokens.get(route.split('/').at(-1));
   else if(route==='/posts'&&req.method==='POST'){
    received.push(body.message);await new Promise(resolve=>setTimeout(resolve,delay));
    if(body.message.startsWith('실패')){res.statusCode=500;data={message:'fixture failure: '+body.message};}
    else{const item={id:String(next++).padStart(26,'0'),channel_id:home,user_id:me,message:body.message,create_at:Date.now()};posts.push(item);data=item;}
   }
-  else if(route.endsWith('/posts'))data={order:posts.map(item=>item.id),posts:Object.fromEntries(posts.map(item=>[item.id,item]))};
+  else if(route.endsWith('/posts')){const items=posts.filter(item=>route.includes(item.channel_id));data={order:items.map(item=>item.id),posts:Object.fromEntries(items.map(item=>[item.id,item]))};}
   else if(route==='/channels/members/me/view')data={status:'OK',last_viewed_at_times:{[home]:Date.now()}};
   else if(route.endsWith('/pinned'))data={posts:{}};
   else if(route.endsWith('/reactions'))data=[];
@@ -212,6 +254,102 @@ const root=path.resolve(__dirname,'..'),id=letter=>letter.repeat(26),me=id('a'),
   await expect(popup).toBeHidden();
   await input.press('Tab');
   await expect(input).toHaveValue('@tester ');
-  console.log('Send queue, IME, and Mattermost slash command UI checks passed.');
+
+  await page.locator(`[data-channel="${group}"]`).click();
+  await input.fill('/cow');
+  await expect(page.locator('#command-lookup-status')).toContainText('테스트 팀에 일치하는 자동완성 명령어가 없습니다');
+  await page.getByRole('combobox',{name:'명령어 팀'}).selectOption(secondTeam);
+  await expect(popup.getByRole('option')).toContainText('cowork');
+  await input.press('Tab');
+  await input.press('Enter');
+  await expect.poll(()=>commands.length).toBe(4);
+  assert.deepEqual(commands[3],{channel_id:group,team_id:secondTeam,command:'/cowork'});
+  await page.locator(`[data-channel="${home}"]`).click();
+
+  const openSettings=()=>page.locator('#nav-settings').click();
+  const shortcut=page.getByRole('button',{name:/통합 관리/});
+  const dialog=page.getByRole('dialog',{name:'통합 관리',exact:true});
+  await openSettings();
+  await expect.poll(()=>accessChecks).toBeGreaterThan(0);
+  assert.deepEqual(await page.evaluate(()=>window.messenger.integrationAccess()),{teams:{incoming:[],outgoing:[],commands:[]},bots:false,botCreate:false,botManage:false});
+  await expect(shortcut).toHaveCount(0);
+  await page.locator('#settings-dialog').press('Escape');
+
+  accessMode='command';
+  await openSettings();
+  await shortcut.click();
+  await expect(dialog.getByRole('button',{name:'슬래시 명령어',exact:true})).toBeVisible();
+  await expect(dialog.getByRole('button',{name:'들어오는 웹훅',exact:true})).toHaveCount(0);
+  await expect(dialog.getByRole('button',{name:'봇 계정',exact:true})).toHaveCount(0);
+  await expect(dialog.getByRole('combobox',{name:'팀',exact:true})).toHaveValue(secondTeam);
+  await expect(dialog.getByRole('combobox',{name:'팀',exact:true}).locator('option')).toHaveCount(1);
+  await dialog.getByRole('button',{name:'통합 관리 닫기',exact:true}).click();
+
+  accessMode='all';
+  await openSettings();
+  await shortcut.click();
+  const form=dialog.locator('#integration-form');
+  const add=()=>dialog.getByRole('button',{name:'추가',exact:true}).click();
+  const save=()=>form.getByRole('button',{name:'서버에 저장'}).click();
+  await add();
+  await form.getByLabel('표시 이름',{exact:true}).fill('Fixture Incoming');
+  await form.getByLabel('수신 채널').selectOption(home);
+  await save();
+  await expect(dialog.getByLabel('웹훅 주소',{exact:true})).toHaveValue(/\/hooks\/[a-z0-9]{26}$/);
+  assert.equal([...catalogs['/hooks/incoming'].values()][0].channel_locked,true);
+
+  await dialog.getByRole('button',{name:'나가는 웹훅',exact:true}).click();
+  await add();
+  await form.getByLabel('표시 이름',{exact:true}).fill('Fixture Outgoing');
+  await form.getByLabel('실행 키워드 · 한 줄에 하나').fill('cowork\nhelp');
+  await form.getByLabel('콜백 주소 · 한 줄에 하나').fill('https://example.test/callback');
+  await save();
+  await expect(dialog.getByText('Fixture Outgoing')).toBeVisible();
+  assert.deepEqual([...catalogs['/hooks/outgoing'].values()][0].trigger_words,['cowork','help']);
+
+  await dialog.getByRole('button',{name:'슬래시 명령어',exact:true}).click();
+  await add();
+  await form.getByLabel('실행 키워드 · 슬래시 제외').fill('cowork');
+  await form.getByLabel('콜백 주소').fill('https://example.test/command');
+  await form.getByLabel('자동완성 사용법').fill('[your request]');
+  await save();
+  await expect(dialog.getByText('자동완성 켜짐')).toBeVisible();
+  assert.equal([...catalogs['/commands'].values()][0].auto_complete_hint,'[your request]');
+  const listed=await page.evaluate(team=>window.messenger.manageIntegration('commands','list',{team}),team);
+  assert.equal(listed.items.length,1);
+  assert.ok(!JSON.stringify(listed).includes(token));
+  await dialog.getByRole('button',{name:'수정',exact:true}).click();
+  await form.getByLabel('채팅창 자동완성에 표시').uncheck();
+  await save();
+  await expect(dialog.getByText('자동완성 꺼짐')).toBeVisible();
+  page.once('dialog',box=>box.accept());
+  await dialog.getByRole('button',{name:'토큰 재생성',exact:true}).click();
+  await expect(dialog.getByLabel('새 연동 토큰')).toHaveValue('rotated-fixture-token');
+  page.once('dialog',box=>box.accept());
+  await dialog.getByRole('button',{name:'삭제',exact:true}).click();
+  await expect(dialog.getByText('등록된 항목이 없습니다.')).toBeVisible();
+  assert.equal(catalogs['/commands'].size,0);
+
+  await dialog.getByRole('button',{name:'봇 계정',exact:true}).click();
+  await add();
+  await form.getByLabel('봇 사용자 이름').fill('cowork-bot');
+  await save();
+  await dialog.getByRole('button',{name:'토큰 관리',exact:true}).click();
+  await dialog.getByLabel('토큰 설명',{exact:true}).fill('Fixture bot credential');
+  await dialog.getByRole('button',{name:'토큰 발급',exact:true}).click();
+  await expect(dialog.getByLabel('발급된 봇 액세스 토큰')).toHaveValue(token);
+  assert.equal(botTokens.size,1);
+  page.once('dialog',box=>box.accept());
+  await dialog.getByRole('button',{name:'폐기',exact:true}).click();
+  await expect(dialog.getByText('발급한 토큰이 없습니다.')).toBeVisible();
+  assert.equal(botTokens.size,0);
+  await dialog.getByRole('button',{name:'통합 관리 닫기',exact:true}).click();
+  await expect(page.locator('#integration-secret input')).toHaveCount(0);
+  accessMode='none';
+  const previousChecks=accessChecks;
+  await openSettings();
+  await expect.poll(()=>accessChecks).toBeGreaterThan(previousChecks);
+  await expect(shortcut).toHaveCount(0);
+  console.log('Send queue, IME, slash commands, and role-scoped Mattermost integrations UI checks passed.');
  }finally{await app?.close().catch(()=>{});for(const socket of websocket.clients)socket.terminate();await new Promise(resolve=>server.close(resolve));}
 })().catch(error=>{console.error(error);process.exit(1);});

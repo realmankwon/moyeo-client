@@ -1,8 +1,13 @@
 const slashCommands = (() => {
   let request = 0, timer, items = [], selected = 0, shownInput = '';
+  const roomTeams = new Map();
   const trigger = /^\/[\w.-][\w./-]*(?=\s|$)/;
   const isCommand = text => trigger.test(text);
-  const teamFor = channel => state.channels.find(room => room.id === channel)?.team_id || Object.keys(state.teams)[0] || '';
+  const channelTeam = channel => state.channels.find(room => room.id === channel)?.team_id;
+  function teamFor(channel) {
+    const selectedTeam = roomTeams.get(channel);
+    return channelTeam(channel) || state.teams[selectedTeam]?.id || Object.keys(state.teams)[0] || '';
+  }
 
   function close() {
     request++;
@@ -10,6 +15,11 @@ const slashCommands = (() => {
     items = [];
     const popup = $('#command-popup'), input = $('#message-input');
     if (popup) popup.hidden = true;
+    const status = $('#command-lookup-status');
+    if (status) status.textContent = '';
+    const picker = $('#command-team-picker');
+    const text = input?.value.trimStart() || '';
+    if (picker && text !== '/' && !isCommand(text)) picker.hidden = true;
     if (input?.getAttribute('aria-controls') === 'command-popup') {
       input.setAttribute('aria-expanded', 'false');
       input.removeAttribute('aria-controls');
@@ -49,30 +59,56 @@ const slashCommands = (() => {
     close();
     const input = $('#message-input');
     $('#composer').insertAdjacentHTML('beforeend', '<div id="command-popup" class="mention-popup" role="listbox" aria-label="슬래시 명령어" hidden></div>');
+    $('#send-status').insertAdjacentHTML('beforebegin', '<div id="command-lookup-status" class="send-status command-lookup-status" role="status" aria-live="polite"></div>');
+    $('#preview-toggle').insertAdjacentHTML('beforebegin', '<label id="command-team-picker" hidden><span>명령어 팀</span><select aria-label="명령어 팀"></select></label>');
     const popup = $('#command-popup');
+    const status = $('#command-lookup-status'), picker = $('#command-team-picker'), teamSelect = $('select', picker);
     input.placeholder = '메시지를 입력하세요 · / 명령어';
     popup.onpointerdown = event => { if (event.target.closest('[data-command-index]')) event.preventDefault(); };
     popup.onclick = event => {
       const button = event.target.closest('[data-command-index]');
       if (button) choose(input, Number(button.dataset.commandIndex));
     };
+    teamSelect.onchange = () => {
+      if (!state.teams[teamSelect.value]) return;
+      roomTeams.set(channel, teamSelect.value);
+      input.focus();
+      refresh();
+    };
 
     function refresh() {
       const text = capture(input), team = teamFor(channel), rootId = messageActions.replyRoot(channel);
       close();
-      if (!text || !team) return;
+      const draft = input.value.trimStart();
+      const teams = Object.values(state.teams);
+      picker.hidden = !!channelTeam(channel) || teams.length < 2 || (draft !== '/' && !isCommand(draft));
+      if (!picker.hidden) {
+        teamSelect.innerHTML = teams.map(item => `<option value="${esc(item.id)}">${esc(item.display_name || item.name)}</option>`).join('');
+        teamSelect.value = team;
+      }
+      if (!text) return;
+      if (!team) { status.textContent = '명령어를 조회할 팀이 없습니다.'; return; }
       const current = request, epoch = state.generation;
+      const isCurrent = () => current === request && epoch === state.generation && state.selected === channel && input.isConnected &&
+        document.activeElement === input && capture(input) === text && messageActions.replyRoot(channel) === rootId && teamFor(channel) === team;
       timer = setTimeout(async () => {
         try {
           const suggestions = await api.autocompleteCommands(team, channel, rootId, text);
-          if (current !== request || epoch !== state.generation || state.selected !== channel || !input.isConnected ||
-              document.activeElement !== input || capture(input) !== text || messageActions.replyRoot(channel) !== rootId) return;
+          if (!isCurrent()) return;
           items = suggestions.slice(0, 50);
-          if (!items.length) return;
+          if (!items.length) {
+            if (!/\s/.test(text)) {
+              const teamName = state.teams[team]?.display_name;
+              status.textContent = `${teamName ? `${teamName} 팀에 ` : ''}일치하는 자동완성 명령어가 없습니다.`;
+            }
+            return;
+          }
           shownInput = input.value;
           selected = 0;
           paint(input, popup);
-        } catch { /* The command can still be submitted without autocomplete. */ }
+        } catch {
+          if (isCurrent()) status.textContent = '서버에서 명령어 목록을 불러오지 못했습니다.';
+        }
       }, 160);
     }
     input.addEventListener('input', event => { if (!event.isComposing) refresh(); });
@@ -105,5 +141,6 @@ const slashCommands = (() => {
     }
   }, true);
 
-  return { mount, close, isCommand, teamFor };
+  function reset() { close(); roomTeams.clear(); }
+  return { mount, close, isCommand, teamFor, reset };
 })();
