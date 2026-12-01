@@ -13,22 +13,104 @@ const nativeAdmin=(()=>{
  function confirmAction(message,run){const panel=document.createElement('div');panel.className='admin-confirm';panel.setAttribute('role','alert');panel.innerHTML=`<p>${esc(message)}</p><button type="button" class="primary" data-confirm>확인</button><button type="button" class="secondary" data-cancel>취소</button>`;content().prepend(panel);panel.querySelector('[data-cancel]').onclick=()=>panel.remove();panel.querySelector('[data-confirm]').onclick=()=>perform(panel.querySelector('[data-confirm]'),async()=>{await run();panel.remove();});panel.querySelector('[data-confirm]').focus();}
  function pager(more,load){const row=document.createElement('div');row.className='admin-pagination';row.innerHTML=`<button type="button" class="secondary" data-previous ${listPage===0?'disabled':''}>이전</button><span>${listPage+1} 페이지</span><button type="button" class="secondary" data-next ${more?'':'disabled'}>다음</button>`;content().append(row);row.querySelector('[data-previous]').onclick=()=>perform(row.querySelector('[data-previous]'),()=>load(listPage-1));row.querySelector('[data-next]').onclick=()=>perform(row.querySelector('[data-next]'),()=>load(listPage+1));}
  async function show(key){if(!Object.hasOwn(labels,key))return;const version=++serial;epoch=state.generation;section=key;listPage=0;$('#server-management-links').innerHTML=`<div class="admin-layout"><nav class="admin-nav" aria-label="서버 관리 메뉴">${Object.entries(labels).map(([value,label])=>`<button type="button" data-admin-section="${value}" aria-current="${value===key?'page':'false'}">${label}</button>`).join('')}</nav><section id="admin-content" aria-label="${labels[key]}"><p>불러오는 중…</p></section></div>`;$('#server-management-links').querySelectorAll('[data-admin-section]').forEach(button=>button.onclick=()=>show(button.dataset.adminSection));status('서버에 저장 · 시스템 관리자');try{if(AdminFields[key])await settings(key);else if(key==='users')await users();else if(key==='channels')await channels();else if(key==='teams')await teams();else if(key==='permissions')await roles();else if(key==='logs')await logs();else await license();}catch(error){if(!error.cancelled&&alive(version)){status(clean(error),true);content().innerHTML='<p role="alert">'+labels[key]+' 화면을 불러오지 못했습니다.</p><button type="button" class="secondary" id="admin-retry">다시 시도</button>';$('#admin-retry').onclick=()=>show(key);$('#admin-retry').focus();}}}
+ const userRoleLabel=user=>{const roles=String(user.roles||'').split(/\s+/);return roles.includes('system_admin')?'시스템 관리자':roles.includes('system_guest')?'게스트':'일반 사용자';};
+ function mountUserMenu(list,returnTo){
+  const host=content();
+  host.insertAdjacentHTML('beforeend','<div id="admin-user-menu" class="admin-user-menu" popover aria-label="사용자 작업"></div>');
+  const menu=$('#admin-user-menu',host);
+  let trigger;
+  menu.addEventListener('beforetoggle',event=>{if(event.newState==='closed')trigger?.setAttribute('aria-expanded','false');});
+  menu.addEventListener('keydown',event=>{
+   if(!['ArrowDown','ArrowUp'].includes(event.key))return;
+   const buttons=[...menu.querySelectorAll('button:not(:disabled)')], current=buttons.indexOf(document.activeElement);
+   event.preventDefault();buttons[(current+(event.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length]?.focus();
+  });
+  host.querySelectorAll('[data-user-edit]').forEach(button=>button.onclick=()=>{
+   if(menu.matches(':popover-open')){menu.hidePopover();if(trigger===button)return;}
+   const user=list.find(person=>person.id===button.dataset.userEdit), self=user.id===state.me.id;
+   const actions=[['roles','역할 관리',self],['teams','소속 팀 관리'],['tokens','액세스 토큰 관리'],['password','비밀번호 재설정',self||!!user.auth_service],['email','이메일 수정'],['sessions','세션 관리'],['active',user.delete_at?'계정 활성화':'계정 비활성화',self]];
+   trigger=button;
+   menu.innerHTML=actions.map(([key,name,disabled])=>`<button type="button" data-user-action="${key}" ${disabled?'disabled':''} ${key==='active'&&!user.delete_at?'class="danger"':''}>${name}</button>`).join('');
+   menu.showPopover({source:button});button.setAttribute('aria-expanded','true');
+   const rect=button.getBoundingClientRect(), width=menu.offsetWidth, height=menu.offsetHeight;
+   menu.style.left=`${Math.max(8,Math.min(rect.right-width,innerWidth-width-8))}px`;
+   menu.style.top=`${Math.max(8,rect.bottom+height+5>innerHeight-8?rect.top-height-5:rect.bottom+5)}px`;
+   menu.querySelectorAll('button').forEach(item=>item.onclick=()=>{
+    menu.hidePopover();perform(button,()=>editUser(user.id,item.dataset.userAction,returnTo));
+   });
+   menu.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+  });
+ }
  async function users(page=0,term='',filter='all'){
   const result=await call('users',{page,term,status:filter});listPage=page;
-  content().innerHTML=`<h3>사용자·역할 관리</h3><form id="admin-user-search" class="admin-search"><input name="term" aria-label="사용자 검색" placeholder="계정명·닉네임·이메일 검색" value="${esc(term)}"><select name="status" aria-label="계정 상태"><option value="all">전체 계정</option><option value="active" ${filter==='active'?'selected':''}>활성 계정</option><option value="inactive" ${filter==='inactive'?'selected':''}>비활성 계정</option></select><button type="submit" class="secondary">검색</button></form><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>사용자</th><th>이메일</th><th>역할·상태</th><th>관리</th></tr></thead><tbody>${result.items.map(user=>`<tr><td><strong>${esc(displayName(user))}</strong><small>@${esc(user.username)}</small></td><td>${esc(user.email||'')}</td><td>${String(user.roles||'').split(' ').includes('system_admin')?'시스템 관리자':'일반 사용자'}<small>${user.delete_at?'비활성':'활성'}</small></td><td><button type="button" class="secondary" data-user-edit="${esc(user.id)}">관리</button></td></tr>`).join('')||'<tr><td colspan="4">사용자가 없습니다.</td></tr>'}</tbody></table></div>`;
-  submit('#admin-user-search',form=>users(0,form.elements.term.value,form.elements.status.value));bind('[data-user-edit]',button=>editUser(button.dataset.userEdit));pager(result.more,next=>users(next,term,filter));
+  content().innerHTML=`<h3>사용자·역할 관리</h3><form id="admin-user-search" class="admin-search"><input name="term" aria-label="사용자 검색" placeholder="계정명·닉네임·이메일 검색" value="${esc(term)}"><select name="status" aria-label="계정 상태"><option value="all">전체 계정</option><option value="active" ${filter==='active'?'selected':''}>활성 계정</option><option value="inactive" ${filter==='inactive'?'selected':''}>비활성 계정</option></select><button type="submit" class="secondary">검색</button></form><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>사용자</th><th>이메일</th><th>역할·상태</th><th>관리</th></tr></thead><tbody>${result.items.map(user=>`<tr><td><strong>${esc(displayName(user))}</strong><small>@${esc(user.username)}</small></td><td>${esc(user.email||'')}</td><td><small>${user.delete_at?'비활성':'활성'}</small></td><td><button type="button" class="secondary admin-user-trigger" data-user-edit="${esc(user.id)}" aria-label="${esc(user.username)} 사용자 관리" aria-expanded="false" aria-controls="admin-user-menu">${userRoleLabel(user)} <span aria-hidden="true">▾</span></button></td></tr>`).join('')||'<tr><td colspan="4">사용자가 없습니다.</td></tr>'}</tbody></table></div>`;
+  submit('#admin-user-search',form=>users(0,form.elements.term.value,form.elements.status.value));mountUserMenu(result.items,()=>users(page,term,filter));pager(result.more,next=>users(next,term,filter));
  }
- async function editUser(id){
-  const user=await call('user',{id}),self=id===state.me.id,admin=String(user.roles||'').split(' ').includes('system_admin'),special=String(user.roles||'').split(' ').some(role=>!['system_user','system_admin'].includes(role));
-  content().innerHTML=`<button class="text-btn" id="admin-user-back" type="button">← 사용자 목록</button><h3>${esc(displayName(user))} <small>@${esc(user.username)}</small></h3><p class="scope-note">${self?'현재 로그인한 계정입니다. 본인 비밀번호는 내 계정 설정에서 변경합니다.':'변경 내용은 해당 사용자의 서버 계정에 적용됩니다.'}</p><form id="admin-user-role-form"><label class="admin-field"><span>시스템 역할</span><select name="roles" ${self||special?'disabled':''}><option value="system_user">일반 사용자</option><option value="system_user system_admin" ${admin?'selected':''}>시스템 관리자</option></select></label>${special?'<p class="scope-note">게스트·위임 역할이 있는 계정입니다. 현재 역할을 보존합니다.</p>':''}<button type="submit" class="primary" ${self||special?'disabled':''}>역할 저장</button></form><form id="admin-user-email-form">${input('email','이메일',user.email||'','email','required maxlength="254"')}<button type="submit" class="secondary">이메일 저장</button></form>${!self&&!user.auth_service?`<form id="admin-user-password-form">${input('password','새 비밀번호','','password','required autocomplete="new-password" maxlength="1024"')}<button type="submit" class="secondary">비밀번호 변경</button></form>`:''}<div class="admin-actions"><button class="secondary" type="button" id="admin-user-active" ${self?'disabled':''}>${user.delete_at?'계정 활성화':'계정 비활성화'}</button><button class="secondary" type="button" id="admin-user-sessions">세션 관리</button><button class="secondary" type="button" id="admin-user-teams">소속 팀 관리</button><button class="secondary" type="button" id="admin-user-tokens">액세스 토큰 관리</button></div><div id="admin-user-details"></div>`;
-  $('#admin-user-back').onclick=()=>users().catch(error=>status(clean(error),true));
-  submit('#admin-user-role-form',form=>{const roles=form.elements.roles.value;confirmAction('이 사용자의 시스템 역할을 변경할까요?',async()=>{await call('userRoles',{id,roles});await editUser(id);status('사용자 역할을 서버에 저장했습니다.');});});
+ async function editUser(id,action,returnTo=()=>users()){
+  const user=await call('user',{id}),self=id===state.me.id,roles=String(user.roles||'').split(/\s+/),admin=roles.includes('system_admin'),special=roles.includes('system_guest')||!roles.some(role=>['system_user','system_admin'].includes(role));
+  const locked=self||special?'disabled':'';
+  content().innerHTML=`<button class="text-btn" id="admin-user-back" type="button">← 사용자 목록</button><h3>${esc(displayName(user))} <small>@${esc(user.username)}</small></h3><p class="scope-note">${self?'현재 로그인한 계정입니다. 본인 비밀번호는 내 계정 설정에서 변경합니다.':'변경 내용은 해당 사용자의 서버 계정에 적용됩니다.'}</p>
+  <form id="admin-user-role-form"><label class="admin-field"><span>시스템 역할</span><select name="roles" ${locked}>${special?'<option>게스트</option>':`<option value="system_user">일반 사용자</option><option value="system_user system_admin" ${admin?'selected':''}>시스템 관리자</option>`}</select></label>
+  <label class="admin-user-token-permission"><input name="allowAccessTokens" type="checkbox" ${roles.includes('system_user_access_token')?'checked':''} ${locked}> 개인 액세스 토큰 발급 허용</label>
+  <button type="submit" class="primary" ${locked}>역할 저장</button></form>
+  <form id="admin-user-email-form">${input('email','이메일',user.email||'','email','required maxlength="254"')}<button type="submit" class="secondary">이메일 저장</button></form>
+  ${!self&&!user.auth_service?`<form id="admin-user-password-form">${input('password','새 비밀번호','','password','required autocomplete="new-password" maxlength="1024"')}<button type="submit" class="secondary">비밀번호 변경</button></form>`:''}
+  <div class="admin-actions"><button class="secondary" type="button" id="admin-user-active" ${self?'disabled':''}>${user.delete_at?'계정 활성화':'계정 비활성화'}</button><button class="secondary" type="button" id="admin-user-sessions">세션 관리</button><button class="secondary" type="button" id="admin-user-teams">소속 팀 관리</button><button class="secondary" type="button" id="admin-user-tokens">액세스 토큰 관리</button></div><div id="admin-user-details"></div>`;
+  $('#admin-user-back').onclick=event=>perform(event.currentTarget,returnTo);
+  submit('#admin-user-role-form',form=>{
+   const roles=form.elements.roles.value,allowAccessTokens=form.elements.allowAccessTokens.checked;
+   confirmAction('이 사용자의 역할과 토큰 발급 권한을 변경할까요?',async()=>{await call('userRoles',{id,roles,allowAccessTokens});await editUser(id,'roles',returnTo);status('사용자 역할을 서버에 저장했습니다.');});
+  });
   submit('#admin-user-email-form',async form=>{await call('userEmail',{id,email:form.elements.email.value});status('이메일을 서버에 저장했습니다.');});
-  if($('#admin-user-password-form'))submit('#admin-user-password-form',form=>{const password=form.elements.password.value;confirmAction('해당 사용자의 비밀번호를 변경할까요?',async()=>{try{await call('userPassword',{id,password});status('비밀번호를 변경했습니다.');}finally{if(form.isConnected)form.reset();}});});
-  $('#admin-user-active').onclick=()=>confirmAction(user.delete_at?'계정을 다시 활성화할까요?':'이 계정을 비활성화하고 기존 세션을 종료할까요?',async()=>{await call('userActive',{id,active:!!user.delete_at});await editUser(id);status('계정 상태를 변경했습니다.');});
-  $('#admin-user-sessions').onclick=()=>perform($('#admin-user-sessions'),async()=>{const sessions=await call('userSessions',{id});$('#admin-user-details').innerHTML=`<h4>로그인 세션 ${sessions.length}개</h4><ul>${sessions.map(session=>`<li>최근 활동 ${new Date(session.last_activity_at||session.create_at).toLocaleString('ko-KR')}</li>`).join('')}</ul><button type="button" class="secondary" id="admin-revoke-sessions" ${self?'disabled':''}>모든 세션 종료</button>`;$('#admin-revoke-sessions').onclick=()=>confirmAction('이 사용자의 모든 로그인 세션을 종료할까요?',async()=>{await call('revokeSessions',{id});$('#admin-user-details').textContent='모든 세션을 종료했습니다.';});});
-  $('#admin-user-tokens').onclick=()=>perform($('#admin-user-tokens'),async()=>{const tokens=await call('userTokens',{id});$('#admin-user-details').innerHTML=`<h4>개인 액세스 토큰</h4>${tokens.map(token=>`<div class="admin-member"><span>${esc(token.description||'토큰')} · ${token.is_active?'활성':'비활성'}</span><button class="secondary" type="button" data-token-revoke="${esc(token.id)}">폐기</button></div>`).join('')||'<p>토큰이 없습니다.</p>'}`;bind('[data-token-revoke]',button=>confirmAction('이 토큰을 폐기할까요?',async()=>{await call('revokeToken',{id:button.dataset.tokenRevoke});button.closest('.admin-member').remove();status('토큰을 폐기했습니다.');}));});
-  $('#admin-user-teams').onclick=()=>perform($('#admin-user-teams'),async()=>{const [owned,result]=await Promise.all([call('userTeams',{id}),call('teams')]);$('#admin-user-details').innerHTML=`<h4>소속 팀</h4>${owned.map(team=>`<div class="admin-member"><span>${esc(team.display_name)}</span><button class="secondary" type="button" data-team-remove="${esc(team.id)}">팀에서 제거</button></div>`).join('')}<form id="admin-user-team-add" class="admin-search"><select name="team" aria-label="추가할 팀">${result.items.filter(team=>!owned.some(item=>item.id===team.id)).map(team=>`<option value="${esc(team.id)}">${esc(team.display_name)}</option>`).join('')}</select><button class="secondary" type="submit">팀에 추가</button></form>`;bind('[data-team-remove]',button=>confirmAction('이 팀에서 사용자를 제거할까요?',async()=>{await call('memberRemove',{kind:'teams',id:button.dataset.teamRemove,userId:id});button.closest('.admin-member').remove();status('팀에서 제거했습니다.');}));submit('#admin-user-team-add',async form=>{await call('memberAdd',{kind:'teams',id:form.elements.team.value,userId:id});$('#admin-user-teams').click();status('팀에 추가했습니다.');});});
+  if($('#admin-user-password-form'))submit('#admin-user-password-form',form=>{const password=form.elements.password.value;form.reset();confirmAction('해당 사용자의 비밀번호를 변경할까요?',async()=>{await call('userPassword',{id,password});status('비밀번호를 변경했습니다.');});});
+  $('#admin-user-active').onclick=()=>confirmAction(user.delete_at?'계정을 다시 활성화할까요?':'이 계정을 비활성화하고 기존 세션을 종료할까요?',async()=>{await call('userActive',{id,active:!!user.delete_at});await editUser(id,null,returnTo);status('계정 상태를 변경했습니다.');});
+  const details=$('#admin-user-details');details.tabIndex=-1;
+  let currentDetail='';
+  async function sessions(){
+   const items=await call('userSessions',{id});if(!details.isConnected||currentDetail!=='sessions')return;
+   details.innerHTML=`<h4>로그인 세션 ${items.length}개</h4><ul>${items.map(session=>`<li>최근 활동 ${new Date(session.last_activity_at||session.create_at).toLocaleString('ko-KR')}</li>`).join('')}</ul><button type="button" class="secondary" id="admin-revoke-sessions" ${self||!items.length?'disabled':''}>모든 세션 종료</button>`;
+   $('#admin-revoke-sessions',details).onclick=()=>confirmAction('이 사용자의 모든 로그인 세션을 종료할까요?',async()=>{
+    await call('revokeSessions',{id});await sessions();status('모든 세션을 종료했습니다.');
+   });
+  }
+  async function tokens(page=0){
+   const {items,more}=await call('userTokens',{id,page});if(!details.isConnected||currentDetail!=='tokens')return;
+   details.innerHTML=`<h4>개인 액세스 토큰</h4>${items.map(token=>{
+    const expired=token.expires_at>0&&token.expires_at<=Date.now();
+    return `<div class="admin-member"><span>${esc(token.description||'토큰')} · ${expired?'만료됨':token.is_active?'활성':'비활성'}</span>${expired?'':`<button class="secondary" type="button" data-token-toggle="${esc(token.id)}" data-token-active="${!token.is_active}">${token.is_active?'비활성화':'활성화'}</button>`}<button class="secondary danger" type="button" data-token-revoke="${esc(token.id)}">폐기</button></div>`;
+   }).join('')||'<p>토큰이 없습니다.</p>'}`;
+   bind('[data-token-revoke]',button=>confirmAction('이 토큰을 폐기할까요? 토큰을 사용하는 연결이 중단됩니다.',async()=>{await call('revokeToken',{id:button.dataset.tokenRevoke});await tokens(page);status('토큰을 폐기했습니다.');}));
+   bind('[data-token-toggle]',button=>{
+    const active=button.dataset.tokenActive==='true';
+    confirmAction(active?'이 토큰을 활성화할까요?':'이 토큰을 비활성화할까요? 토큰을 사용하는 연결이 중단됩니다.',async()=>{await call('userTokenActive',{id:button.dataset.tokenToggle,active});await tokens(page);status('토큰 상태를 변경했습니다.');});
+   });
+   detailPager(details,page,more,tokens);
+  }
+  async function ownedTeams(page=0){
+   const [owned,result]=await Promise.all([call('userTeams',{id}),call('teams',{page})]);if(!details.isConnected||currentDetail!=='teams')return;
+   const available=result.items.filter(team=>!owned.some(item=>item.id===team.id));
+   details.innerHTML=`<h4>소속 팀</h4>${owned.map(team=>{
+    const roles=team.roles.split(/\s+/).filter(Boolean);
+    const canChange=roles.length&&roles.every(role=>['team_user','team_admin'].includes(role));
+    return `<div class="admin-member"><span>${esc(team.display_name)}</span>${canChange?`<select aria-label="${esc(team.display_name)} 역할"><option value="team_user">멤버</option><option value="team_user team_admin" ${team.admin?'selected':''}>팀 관리자</option></select><button class="secondary" type="button" data-team-role="${esc(team.id)}">역할 저장</button>`:''}<button class="secondary" type="button" data-team-remove="${esc(team.id)}">팀에서 제거</button></div>`;
+   }).join('')||'<p>소속 팀이 없습니다.</p>'}<form id="admin-user-team-add" class="admin-search"><select name="team" aria-label="추가할 팀" ${available.length?'':'disabled'}>${available.map(team=>`<option value="${esc(team.id)}">${esc(team.display_name)}</option>`).join('')||'<option>선택할 팀이 없습니다</option>'}</select><button class="secondary" type="submit" ${available.length?'':'disabled'}>팀에 추가</button></form>`;
+   bind('[data-team-remove]',button=>confirmAction('이 팀에서 사용자를 제거할까요?',async()=>{await call('memberRemove',{kind:'teams',id:button.dataset.teamRemove,userId:id});await ownedTeams(page);status('팀에서 제거했습니다.');}));
+   bind('[data-team-role]',async button=>{await call('memberRoles',{kind:'teams',id:button.dataset.teamRole,userId:id,roles:button.closest('.admin-member').querySelector('select').value});await ownedTeams(page);status('팀 역할을 저장했습니다.');});
+   submit('#admin-user-team-add',async form=>{await call('memberAdd',{kind:'teams',id:form.elements.team.value,userId:id});await ownedTeams(page);status('팀에 추가했습니다.');});
+   detailPager(details,page,result.more,ownedTeams);
+  }
+  function openDetail(button,key,load){return perform(button,async()=>{currentDetail=key;await load();if(details.isConnected&&currentDetail===key)details.focus();});}
+  $('#admin-user-tokens').onclick=event=>openDetail(event.currentTarget,'tokens',tokens);
+  $('#admin-user-teams').onclick=event=>openDetail(event.currentTarget,'teams',ownedTeams);
+  $('#admin-user-sessions').onclick=event=>openDetail(event.currentTarget,'sessions',sessions);
+  const fields={roles:'#admin-user-role-form select',email:'#admin-user-email-form input',password:'#admin-user-password-form input'};
+  if(Object.hasOwn(fields,action))$(fields[action])?.focus();
+  else if(['teams','tokens','sessions','active'].includes(action))$('#admin-user-'+action)?.click();
+ }
+ function detailPager(host,page,more,load){
+  if(!page&&!more)return;
+  host.insertAdjacentHTML('beforeend',`<div class="admin-pagination"><button type="button" class="secondary" data-detail-page="${page-1}" ${page?'':'disabled'}>이전</button><span>${page+1} 페이지</span><button type="button" class="secondary" data-detail-page="${page+1}" ${more?'':'disabled'}>다음</button></div>`);
+  bind('[data-detail-page]',button=>load(Number(button.dataset.detailPage)));
  }
  async function channels(page=0,term=''){
   const result=await call('channels',{page,term});listPage=page;content().innerHTML=`<h3>채널 관리</h3><form id="admin-channel-search" class="admin-search"><input name="term" aria-label="채널 검색" placeholder="채널 이름 검색" value="${esc(term)}"><button type="submit" class="secondary">검색</button></form><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>채널</th><th>유형</th><th>상태</th><th>관리</th></tr></thead><tbody>${result.items.map(channel=>`<tr><td><strong>${esc(channel.display_name)}</strong><small>${esc(channel.team_display_name||channel.team_name||channel.name)}</small></td><td>${channel.type==='P'?'비공개':'공개'}</td><td>${channel.delete_at?'보관됨':'활성'}</td><td><button class="secondary" type="button" data-channel-edit="${esc(channel.id)}">편집</button></td></tr>`).join('')||'<tr><td colspan="4">채널이 없습니다.</td></tr>'}</tbody></table></div>`;submit('#admin-channel-search',form=>channels(0,form.elements.term.value));bind('[data-channel-edit]',button=>editChannel(button.dataset.channelEdit));pager(result.more,next=>channels(next,term));

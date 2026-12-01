@@ -19,3 +19,9 @@
 .account-token-actions{flex-wrap:wrap}
 .account-token-actions[hidden],.account-token-section .account-field[hidden]{display:none}
 .account-token-actions .danger{color:var(--danger)}
+.admin-user-trigger{white-space:nowrap}
+.admin-user-menu{position:fixed;inset:auto;margin:0;min-width:172px;max-height:calc(100vh - 16px);overflow:auto;padding:5px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink);box-shadow:0 8px 24px color-mix(in srgb,var(--shadow) 16%,transparent)}
+.admin-user-menu button{display:block;width:100%;padding:8px 10px;border-radius:6px;text-align:left;font-size:12px}
+.admin-user-menu button:hover:not(:disabled),.admin-user-menu button:focus-visible{background:var(--surface-2)}
+.admin-user-menu button.danger,.admin-member button.danger{color:var(--danger)}
+.admin-user-token-permission{display:block;margin:0 0 12px;font-size:12px}

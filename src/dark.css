@@ -426,6 +426,9 @@
 :where(:root[data-theme="dark"]) .account-token-row{border-bottom:1px solid var(--line)}
 :where(:root[data-theme="dark"]) .account-token-row small{color:var(--ink-2)}
 :where(:root[data-theme="dark"]) .account-token-actions .danger{color:var(--danger)}
+:where(:root[data-theme="dark"]) .admin-user-menu{border:1px solid var(--line);background:var(--surface);color:var(--ink);box-shadow:0 8px 24px color-mix(in srgb,var(--shadow) 16%,transparent)}
+:where(:root[data-theme="dark"]) .admin-user-menu button:hover:not(:disabled),:where(:root[data-theme="dark"]) .admin-user-menu button:focus-visible{background:var(--surface-2)}
+:where(:root[data-theme="dark"]) .admin-user-menu button.danger,:where(:root[data-theme="dark"]) .admin-member button.danger{color:var(--danger)}
 /* rooms.css */
 :where(:root[data-theme="dark"]) .row-detail .badge{background:#f0635c;color:#181a1d}
 :where(:root[data-theme="dark"]) .row-detail .badge.badge-mention{background:#e2433b;box-shadow:0 0 0 2px #4b211d}

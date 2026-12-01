@@ -2,6 +2,8 @@ const {validId}=require('./client.cjs');
 const fields=require('../src/admin-fields.js');
 const text=(value,max=256)=>{if(typeof value!=='string'||value.length>max)throw Error('입력한 값을 확인해 주세요.');return value;};
 const page=value=>{if(value===undefined)return 0;if(!Number.isInteger(value)||value<0||value>10000)throw Error('페이지를 확인해 주세요.');return value;};
+const accessTokenRole='system_user_access_token';
+const baseUserRoles=['system_user','system_admin'];
 const safeUser=user=>Object.fromEntries(['id','username','nickname','first_name','last_name','email','position','roles','delete_at','create_at','auth_service','last_picture_update'].filter(key=>Object.hasOwn(user,key)).map(key=>[key,user[key]]));
 class AdminService{
  constructor(client){this.client=client;}
@@ -15,14 +17,37 @@ class AdminService{
   switch(action){
    case 'users':{const term=text(params.term||'',128),number=page(params.page);const users=term?await write('/users/search',{term,allow_inactive:true,limit:100},'POST'):await request('/users?page='+number+'&per_page=50'+(params.status==='active'?'&active=true':params.status==='inactive'?'&inactive=true':''));return {items:users.filter(user=>!term||(params.status==='active'?!user.delete_at:params.status==='inactive'?!!user.delete_at:true)).map(safeUser),more:!term&&users.length===50};}
    case 'user':return safeUser(await request('/users/'+id()));
-   case 'userRoles':{const roles=text(params.roles),allowed=['system_user','system_user system_admin'];if(!allowed.includes(roles))throw Error('부여할 역할을 확인해 주세요.');const target=await request('/users/'+id());if(id()===this.client.me.id&&!roles.includes('system_admin'))throw Error('현재 로그인한 관리자의 권한은 이 화면에서 해제할 수 없습니다.');if(String(target.roles||'').split(/\s+/).some(role=>!['system_user','system_admin'].includes(role)))throw Error('게스트·위임 역할 계정은 서버의 전환 정책을 먼저 확인해 주세요.');return write('/users/'+id()+'/roles',{roles});}
+   case 'userRoles':{
+    const targetId=id(), roles=text(params.roles);
+    if (!['system_user','system_user system_admin'].includes(roles) ||
+        (params.allowAccessTokens!==undefined&&typeof params.allowAccessTokens!=='boolean')) throw Error('부여할 역할을 확인해 주세요.');
+    const target=await request('/users/'+targetId), current=String(target.roles||'').split(/\s+/).filter(Boolean);
+    if (targetId===this.client.me.id&&!roles.includes('system_admin')) throw Error('현재 로그인한 관리자의 권한은 이 화면에서 해제할 수 없습니다.');
+    if (current.includes('system_guest')||!current.some(role=>baseUserRoles.includes(role))) throw Error('게스트 계정은 서버의 전환 정책을 먼저 확인해 주세요.');
+    const extras=current.filter(role=>!baseUserRoles.includes(role)&&role!==accessTokenRole);
+    const allowTokens=params.allowAccessTokens??current.includes(accessTokenRole);
+    return write('/users/'+targetId+'/roles',{roles:[...new Set([...roles.split(' '),...extras,...(allowTokens?[accessTokenRole]:[])])].join(' ')});
+   }
    case 'userActive':if(typeof params.active!=='boolean')throw Error('활성화 상태를 확인해 주세요.');if(id()===this.client.me.id)throw Error('현재 로그인한 계정은 비활성화할 수 없습니다.');return write('/users/'+id()+'/active',{active:params.active});
    case 'userEmail':return write('/users/'+id()+'/patch',{email:this.email(params.email)});
    case 'userPassword':if(!params.password)throw Error('새 비밀번호를 입력해 주세요.');if(id()===this.client.me.id)throw Error('본인의 비밀번호는 내 계정 설정에서 변경해 주세요.');return write('/users/'+id()+'/password',{new_password:text(params.password,1024)});
    case 'userSessions':return (await request('/users/'+id()+'/sessions')).map(item=>({id:item.id,create_at:item.create_at,last_activity_at:item.last_activity_at,expires_at:item.expires_at,device_id:item.device_id}));
    case 'revokeSessions':if(id()===this.client.me.id)throw Error('본인의 세션은 이 화면에서 종료할 수 없습니다.');return write('/users/'+id()+'/sessions/revoke/all',{},'POST');
-   case 'userTeams':return request('/users/'+id()+'/teams');
-   case 'userTokens':return (await request('/users/'+id()+'/tokens?page='+page(params.page)+'&per_page=50')).map(item=>({id:item.id,description:item.description,is_active:item.is_active,user_id:item.user_id}));
+   case 'userTeams':{
+    const targetId=id(), [teams,memberships]=await Promise.all([
+     request('/users/'+targetId+'/teams'),
+     request('/users/'+targetId+'/teams/members').catch(error=>{if(error.status===404||error.status===501)return [];throw error;}),
+    ]);
+    return (teams??[]).map(team=>{const membership=(memberships??[]).find(member=>member.team_id===team.id);return {id:team.id,display_name:team.display_name,roles:membership?.roles??'',admin:membership?.scheme_admin===true||String(membership?.roles||'').split(/\s+/).includes('team_admin')};});
+   }
+   case 'userTokens':{
+    const targetId=id(), rows=await request('/users/'+targetId+'/tokens?page='+page(params.page)+'&per_page=50')??[];
+    return {items:rows.filter(item=>item.user_id===undefined||item.user_id===targetId).map(item=>({id:item.id,description:item.description,is_active:item.is_active,expires_at:item.expires_at})),more:rows.length===50};
+   }
+   case 'userTokenActive':{
+    if (typeof params.active!=='boolean') throw Error('토큰 상태를 확인해 주세요.');
+    return write('/users/tokens/'+(params.active?'enable':'disable'),{token_id:id()},'POST');
+   }
    case 'revokeToken':return write('/users/tokens/revoke',{token_id:id()},'POST');
    case 'teams':return request('/teams?page='+page(params.page)+'&per_page=100&include_total_count=true').then(data=>({items:Array.isArray(data)?data:data.teams||[],more:(data.teams||data).length===100}));
    case 'channels':{const data=await write('/channels/search',{term:text(params.term||'',128),page:page(params.page),per_page:50,include_deleted:true},'POST');return {items:Array.isArray(data)?data:data.channels||[],more:Array.isArray(data)?data.length===50:(page(params.page)+1)*50<data.total_count};}
