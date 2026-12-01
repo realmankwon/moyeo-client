@@ -5,16 +5,33 @@ const fs=require('node:fs/promises'),path=require('node:path'),http=require('nod
 const {WebSocketServer}=require('ws');
 const root=path.resolve(__dirname,'..'),id=letter=>letter.repeat(26),me=id('a'),team=id('t'),home=id('h');
 (async()=>{
- let next=100,app,websocket,delay=300;const received=[],posts=[];
+ let next=100,app,websocket,delay=300,legacyCommands=false;const received=[],posts=[],commands=[],commandQueries=[];
  const rooms=[{id:home,team_id:team,type:'O',name:'home',display_name:'홈',last_post_at:Date.now()-1000,total_msg_count:0}];
  const server=http.createServer(async(req,res)=>{
-  let raw='';for await(const part of req)raw+=part;const body=raw?JSON.parse(raw):{},route=new URL(req.url,'http://fixture').pathname.replace('/api/v4','');res.setHeader('Content-Type','application/json');let data={};
+  let raw='';for await(const part of req)raw+=part;const body=raw?JSON.parse(raw):{},url=new URL(req.url,'http://fixture'),route=url.pathname.replace('/api/v4','');res.setHeader('Content-Type','application/json');let data={};
   if(route==='/users/login'){res.setHeader('Token','fixture');data={id:me,username:'tester'};}
   else if(route==='/users/me')data={id:me,username:'tester',roles:'system_user'};
   else if(route==='/users/me/channels')data=rooms;
   else if(route==='/users/me/teams')data=[{id:team,display_name:'테스트 팀'}];
   else if(route==='/users/me/preferences'||route==='/emoji')data=[];
   else if(route==='/users/ids')data=body.map(key=>({id:key,username:'tester'}));
+  else if(route==='/users/autocomplete')data={users:[{id:me,username:'tester'}]};
+  else if(route===`/teams/${team}/commands/autocomplete_suggestions`){
+   const query=Object.fromEntries(url.searchParams);commandQueries.push(query);
+   const options=[{Complete:'help',Suggestion:'help',Description:'도움말 <img>'},{Complete:'ops',Suggestion:'ops',Hint:'[작업]',Description:'팀 명령어'}];
+   if(legacyCommands){res.statusCode=404;data={message:'Unsupported endpoint'};}
+   else data=query.user_input.startsWith('/ops ')?[{Complete:'ops report',Suggestion:'report',Description:'팀 보고서'}]:options.filter(item=>('/'+item.Complete).startsWith(query.user_input));
+  }
+  else if(route===`/teams/${team}/commands/autocomplete`)data=[{trigger:'help',auto_complete:true,auto_complete_desc:'도움말'},{trigger:'hidden',auto_complete:false}];
+  else if(route==='/commands/execute'&&req.method==='POST'){
+   commands.push(body);
+   if(body.command==='/not-allowed'){res.statusCode=403;data={message:'실행 권한이 없습니다.'};}
+   else {
+    const post={id:String(next++).padStart(26,'0'),channel_id:body.channel_id,user_id:me,message:'명령어 결과 '+body.command,create_at:Date.now(),root_id:body.root_id||''};
+    for(const socket of websocket.clients) socket.send(JSON.stringify({event:'ephemeral_message',seq:socket.sequence++,data:{post:JSON.stringify(post)}}));
+    data={response_type:'ephemeral',text:post.message};
+   }
+  }
   else if(route==='/posts'&&req.method==='POST'){
    received.push(body.message);await new Promise(resolve=>setTimeout(resolve,delay));
    if(body.message.startsWith('실패')){res.statusCode=500;data={message:'fixture failure: '+body.message};}
@@ -27,7 +44,7 @@ const root=path.resolve(__dirname,'..'),id=letter=>letter.repeat(26),me=id('a'),
   else if(route==='/channels/'+home)data=rooms[0];
   res.end(JSON.stringify(data));
  });
- websocket=new WebSocketServer({server});websocket.on('connection',socket=>{let sequence=0;socket.on('message',bytes=>{const value=JSON.parse(bytes);if(value.action==='authentication_challenge')socket.send(JSON.stringify({event:'hello',data:{},broadcast:{},seq:sequence++}));else if(value.action==='ping')socket.send(JSON.stringify({seq_reply:value.seq,status:'OK'}));});});
+ websocket=new WebSocketServer({server});websocket.on('connection',socket=>{socket.sequence=0;socket.on('message',bytes=>{const value=JSON.parse(bytes);if(value.action==='authentication_challenge')socket.send(JSON.stringify({event:'hello',data:{},broadcast:{},seq:socket.sequence++}));else if(value.action==='ping')socket.send(JSON.stringify({seq_reply:value.seq,status:'OK'}));});});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  try{
   await fs.mkdir(path.join(root,'test-results'),{recursive:true});
@@ -146,6 +163,55 @@ const root=path.resolve(__dirname,'..'),id=letter=>letter.repeat(26),me=id('a'),
   await expect(input).toHaveValue('실패한 이전 메시지\n다음 글 이어서');
   assert.deepEqual(received, ['실패한 이전 메시지']);
   await ime.detach();
-  console.log('Send queue UI checks passed.');
+
+  // Slash suggestions use the current team and reply context, then run via /commands/execute.
+  received.length=0;
+  const popup=page.getByRole('listbox',{name:'슬래시 명령어'});
+  await input.fill('/');
+  await expect(popup.getByRole('option')).toHaveCount(2);
+  await expect(popup.getByRole('option',{name:/help/})).toContainText('도움말 <img>');
+  await expect(popup.locator('img')).toHaveCount(0);
+  await input.press('ArrowDown');
+  await expect(popup.getByRole('option',{name:/ops/})).toHaveAttribute('aria-selected','true');
+  await input.press('Tab');
+  await expect(input).toHaveValue('/ops ');
+  await popup.getByRole('option',{name:/report/}).click();
+  await expect(input).toHaveValue('/ops report ');
+  await page.getByRole('button',{name:'전송',exact:true}).click();
+  await expect(page.locator('.message.ephemeral')).toContainText('명령어 결과 /ops report');
+  assert.deepEqual(commands[0],{channel_id:home,team_id:team,command:'/ops report'});
+
+  const original=posts[0];
+  await page.locator(`[data-message-id="${original.id}"] .bubble`).click({button:'right'});
+  await page.getByRole('menuitem',{name:'답장',exact:true}).click();
+  await input.fill('/help');
+  await expect(popup).toBeVisible();
+  await input.press('Escape');
+  await expect(popup).toBeHidden();
+  await expect(input).toBeVisible();
+  await input.press('End');
+  await expect(popup).toBeVisible();
+  await input.press('Enter');
+  await expect.poll(()=>commands.length).toBe(2);
+  assert.deepEqual(commands[1],{channel_id:home,team_id:team,root_id:original.id,command:'/help'});
+  assert.ok(commandQueries.some(query=>query.user_input==='/help'&&query.channel_id===home&&query.root_id===original.id));
+
+  await input.fill('/not-allowed');
+  await input.press('Enter');
+  await expect(page.locator('#toast')).toContainText('실행 권한이 없습니다.');
+  await expect(input).toHaveValue('/not-allowed');
+  assert.deepEqual(received,[]);
+
+  legacyCommands=true;
+  await input.fill('/H');
+  await expect(popup.getByRole('option')).toHaveCount(1);
+  await expect(popup.getByRole('option')).toContainText('help');
+  await input.fill('@te');
+  const mentions=page.getByRole('listbox',{name:'계정 추천'});
+  await expect(mentions.getByRole('option')).toContainText('@tester');
+  await expect(popup).toBeHidden();
+  await input.press('Tab');
+  await expect(input).toHaveValue('@tester ');
+  console.log('Send queue, IME, and Mattermost slash command UI checks passed.');
  }finally{await app?.close().catch(()=>{});for(const socket of websocket.clients)socket.terminate();await new Promise(resolve=>server.close(resolve));}
 })().catch(error=>{console.error(error);process.exit(1);});

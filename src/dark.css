@@ -290,6 +290,7 @@
 :where(:root[data-theme="dark"]) .mention-popup>button.active,:where(:root[data-theme="dark"]) .mention-popup>button:hover{background:#182648}
 :where(:root[data-theme="dark"]) .mention-popup small{color:#687a92}
 :where(:root[data-theme="dark"]) .history-sentinel{color:#687789}
+:where(:root[data-theme="dark"]) .command-option-icon{background:#182648;color:#94a8ca}
 /* search.css */
 :where(:root[data-theme="dark"]) .search-options{color:#6f7c90}
 :where(:root[data-theme="dark"]) .search-options select{border:1px solid #313844;background:#181a1d;color:#8496ac}
@@ -420,6 +421,9 @@
 :where(:root[data-theme="dark"]) .status-emoji-choose{background:#232d3f;border:1px solid #2f3844}
 :where(:root[data-theme="dark"]) .account-field select{border:1px solid #303944;background:#181a1d}
 :where(:root[data-theme="dark"]) #status-text-count{color:#75869a}
+:where(:root[data-theme="dark"]) #open-account-tokens{border-color:#e6cb6a;background:#645a21;color:#ebdc91}
+:where(:root[data-theme="dark"]) #open-account-tokens:hover{border-color:currentColor}
+:where(:root[data-theme="dark"]) #open-account-tokens small{color:#e3d291}
 :where(:root[data-theme="dark"]) .account-token-section:first-child{border-top:0}
 :where(:root[data-theme="dark"]) .account-token-controls{border:0}
 :where(:root[data-theme="dark"]) .account-token-result{border:1px solid var(--line);background:var(--surface-2)}

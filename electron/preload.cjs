@@ -30,6 +30,7 @@ api.sendTyping = (channel,parent) => ipcRenderer.invoke('sendTyping',channel,par
 api.onTyping = listener => { const handler=(_event,data)=>listener(data);ipcRenderer.on('chat:typing',handler);return()=>ipcRenderer.removeListener('chat:typing',handler); };
 for (const name of ['channelReadStates', 'connect', 'channels', 'users', 'posts', 'send', 'searchUsers', 'direct', 'view', 'disconnect', 'fileInfo', 'fileText', 'downloadFile', 'teams', 'favorites', 'setFavorite']) api[name] = (...args) => ipcRenderer.invoke(name, ...args);
 for (const name of ['channelMembers', 'setChannelNotify', 'myStatus', 'browseChannels', 'joinChannel', 'createChannel', 'createGroup', 'channelDetail', 'addChannelMember', 'leaveChannel', 'patchChannel', 'savedPostIds', 'savedPosts', 'setSavedPost', 'executeCommand', 'postAction']) api[name] = (...args) => ipcRenderer.invoke(name, ...args);
+api.autocompleteCommands = (...args) => ipcRenderer.invoke('autocompleteCommands', ...args);
 api.getSettings = () => ipcRenderer.invoke('settings:get');
 api.saveSettings = data => ipcRenderer.invoke('settings:save', data);
 api.onTheme = listener => { const handler = (_event, value) => listener(value); ipcRenderer.on('settings:theme', handler); return () => ipcRenderer.removeListener('settings:theme', handler); };

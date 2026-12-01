@@ -117,9 +117,9 @@ const composer = (() => {
           enter.at = event.timeStamp;
           enter.committed = true;
           // Chromium commits the textarea value before compositionend. Keep conversion
-          // candidates in other scripts and an open mention picker on their native paths.
+          // candidates in other scripts and open suggestion pickers on their native paths.
           if (enter.submitAfterCommit && /\p{Script=Hangul}/u.test(event.data) &&
-              document.activeElement === input && $('#mention-popup')?.hidden !== false) {
+              document.activeElement === input && $('#mention-popup')?.hidden !== false && $('#command-popup')?.hidden !== false) {
             enter.submitAfterCommit = false;
             form.requestSubmit();
           }
@@ -151,7 +151,7 @@ const composer = (() => {
     pane.ondragleave = event => { if (!pane.contains(event.relatedTarget)) pane.classList.remove('drag-active'); };
     pane.ondrop = event => { event.preventDefault(); pane.classList.remove('drag-active'); attachBrowserFiles([...event.dataTransfer.files]); };
     restoreFailedDraft(channel);
-    update(channel); load(); messageActions.mount(channel);
+    update(channel); load(); messageActions.mount(channel); slashCommands.mount(channel);
   }
   function update(channel = state.selected, label = '') {
     if (channel !== state.selected || !$('#queued-files')) return;
@@ -283,14 +283,18 @@ const composer = (() => {
     if (composingInputs.has(input)) return;
     const message = input.value.trim(), items = [...list(channel)];
     if (!message && !items.length) return;
+    const command = !state.demo && slashCommands.isCommand(message);
+    if (!state.demo && message === '/' && !items.length) return;
+    if (command && items.length) { update(channel, '명령어를 실행하려면 대기 중인 첨부 파일을 먼저 빼 주세요.'); return; }
     const reply = messageActions.hold(channel);
     input.value = ''; delete state.drafts[channel]; $('#composer-preview').innerHTML = '';
     attachments.set(channel, list(channel).filter(item => !items.includes(item)));
     if (typeof mentions !== 'undefined') mentions.reset();
+    slashCommands.close();
     const entry = queues.get(channel) || { tail: Promise.resolve(), size: 0 }; queues.set(channel, entry);
-    entry.size++; busy.add(channel); update(channel, items.length ? '첨부 파일 업로드 준비 중…' : '메시지 전송 중…');
+    entry.size++; busy.add(channel); update(channel, command ? '명령어 실행 중…' : items.length ? '첨부 파일 업로드 준비 중…' : '메시지 전송 중…');
     if (!input.hidden && document.activeElement !== input) input.focus();
-    entry.tail = entry.tail.then(() => deliver(channel, epoch, { message, items, reply })).finally(() => {
+    entry.tail = entry.tail.then(() => deliver(channel, epoch, { message, items, reply, command })).finally(() => {
       entry.size--;
       if (entry.size || epoch !== state.generation) return;
       if (queues.get(channel) === entry) queues.delete(channel);
@@ -298,14 +302,12 @@ const composer = (() => {
     });
     return entry.tail;
   }
-  async function deliver(channel, epoch, { message, items, reply }) {
+  async function deliver(channel, epoch, { message, items, reply, command }) {
     const rootId = reply?.rootId || '';
     try {
       if (epoch !== state.generation) return;
-      // Mattermost slash commands run on the server instead of being posted as text.
-      if (!state.demo && !items.length && !rootId && /^\/[^\s/]/.test(message)) {
-        const room = state.channels.find(item => item.id === channel);
-        await api.executeCommand(channel, message, room?.team_id || Object.keys(state.teams)[0] || '');
+      if (command) {
+        await api.executeCommand(channel, message, slashCommands.teamFor(channel), rootId);
         return;
       }
       for (let index = 0; index < items.length; index++) {
@@ -336,7 +338,7 @@ const composer = (() => {
         failedDrafts.set(channel, pending ? message + '\n' + pending : message);
       }
       restoreFailedDraft(channel);
-      toast(`전송하지 못했습니다. ${cleanError(error)} 입력 내용과 첨부는 유지됩니다.`);
+      toast(command ? `명령어를 실행하지 못했습니다. ${cleanError(error)} 입력 내용은 유지됩니다.` : `전송하지 못했습니다. ${cleanError(error)} 입력 내용과 첨부는 유지됩니다.`);
     }
   }
   document.addEventListener('pointerdown', event => { if ($('#emoji-panel') && !event.target.closest('#emoji-panel,#emoji,#custom-emoji-dialog')) $('#emoji-panel').hidden = true; });

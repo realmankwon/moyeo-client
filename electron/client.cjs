@@ -332,10 +332,31 @@ class MattermostClient {
     await this.request(enabled ? '/users/me/preferences' : '/users/me/preferences/delete', { method: enabled ? 'PUT' : 'POST', body });
     return enabled;
   }
-  async executeCommand(channel, command, team = '') {
-    validId(channel); if (team) validId(team);
+  async autocompleteCommands(team, channel, rootId, input) {
+    validId(team); validId(channel); if (rootId) validId(rootId);
+    if (typeof input !== 'string' || !input.startsWith('/') || input.length > 1000) throw new Error('명령어를 확인해 주세요.');
+    const userInput = input.replace(/^\S+/, trigger => trigger.toLowerCase());
+    const query = new URLSearchParams({ user_input: userInput, channel_id: channel });
+    if (rootId) query.set('root_id', rootId);
+    const path = `/teams/${team}/commands/autocomplete`;
+    let data;
+    try { ({ data } = await this.request(`${path}_suggestions?${query}`)); }
+    catch (error) {
+      if (error.status !== 404 && error.status !== 501) throw error;
+      if (/\s/.test(userInput)) return [];
+      ({ data } = await this.request(path));
+      if (!Array.isArray(data)) throw new Error('명령어 목록을 읽을 수 없습니다.');
+      data = data.filter(item => item?.auto_complete && typeof item.trigger === 'string' && `/${item.trigger}`.toLowerCase().startsWith(userInput))
+        .map(item => ({ Complete: item.trigger, Suggestion: item.trigger, Hint: item.auto_complete_hint, Description: item.auto_complete_desc }));
+    }
+    if (!Array.isArray(data)) throw new Error('명령어 목록을 읽을 수 없습니다.');
+    return data.filter(item => typeof item?.Suggestion === 'string' && item.Suggestion && typeof item.Complete === 'string' && /^[\w.-]/.test(item.Complete))
+      .map(item => ({ complete: `/${item.Complete}`, label: item.Suggestion, hint: typeof item.Hint === 'string' ? item.Hint : '', description: typeof item.Description === 'string' ? item.Description : '' }));
+  }
+  async executeCommand(channel, command, team = '', rootId = '') {
+    validId(channel); if (team) validId(team); if (rootId) validId(rootId);
     if (typeof command !== 'string' || !/^\/[^\s/]/.test(command) || command.length > 16000) throw new Error('명령어를 확인해 주세요.');
-    return (await this.request('/commands/execute', { method: 'POST', body: { channel_id: channel, command, ...(team ? { team_id: team } : {}) } })).data;
+    return (await this.request('/commands/execute', { method: 'POST', body: { channel_id: channel, command, ...(team ? { team_id: team } : {}), ...(rootId ? { root_id: rootId } : {}) } })).data;
   }
   async postAction(post, action, option) {
     validId(post);

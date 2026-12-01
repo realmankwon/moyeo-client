@@ -2,7 +2,7 @@ const accountTokens = (() => {
   const errorText = error => error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
   const labels = { enable: '활성화', disable: '비활성화', revoke: '폐기' };
 
-  function mount(host, user) {
+  function mount(host, user, { expanded = false } = {}) {
     const dialog = host.closest('dialog'), epoch = state.generation;
     host.insertAdjacentHTML('afterbegin', `<details class="account-token-section account-password-section">
       <summary>개인 액세스 토큰</summary>
@@ -125,6 +125,10 @@ const accountTokens = (() => {
         await loadPage(page);
       });
     };
+    if (expanded) {
+      section.open = true;
+      $('summary', section).focus();
+    }
   }
 
   return { mount };

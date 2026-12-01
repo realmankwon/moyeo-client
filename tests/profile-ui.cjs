@@ -77,7 +77,15 @@ const root=path.resolve(__dirname,'..'),me='a'.repeat(26),other='b'.repeat(26),r
   const account=a.locator('#account-settings-dialog'), tokenStatus=account.locator('#account-token-status');
   const tokenForm=account.locator('#account-token-form'), tokenValue=account.getByLabel('발급된 토큰 값');
   const tokenList=account.locator('#account-token-list');
-  await account.getByText('개인 액세스 토큰',{exact:true}).click();
+  const tokenSection=account.locator('.account-token-section');
+  await expect(tokenSection).not.toHaveAttribute('open','');
+  await a.locator('#account-settings-close').click();
+  await a.locator('#nav-settings').click();
+  const tokenShortcut=a.getByRole('button',{name:/개인 액세스 토큰/});
+  await expect(tokenShortcut).toBeInViewport();
+  await tokenShortcut.click();
+  await expect(tokenSection.locator('summary')).toBeFocused();
+  await expect(tokenSection).toHaveAttribute('open','');
   await expect(account.locator('#account-token-policy')).toContainText('최대 14일');
   await expect(tokenList).toContainText('발급한 토큰이 없습니다');
   await tokenForm.getByLabel('토큰 설명').fill('업무 알림 연동');
