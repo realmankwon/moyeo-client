@@ -21,7 +21,11 @@ const root=path.resolve(__dirname,'..'),me='a'.repeat(26),other='b'.repeat(26),r
    if(req.method==='POST'){
     assert.equal(tokensEnabled,true);
     assert.deepEqual(Object.keys(body).sort(),tokenMaxDays===null?['description']:['description','expires_at']);
-    if(tokenMaxDays!==null)assert.ok(body.expires_at>=Date.now()+6.99*86400000&&body.expires_at<=Date.now()+7*86400000);
+    if(tokenMaxDays!==null){
+     const expected=Date.now()+7*86400000;
+     // Electron and the fixture can observe small clock corrections at different times.
+     assert.ok(Math.abs(body.expires_at-expected)<=2000, `Expected 7-day expiry, received offset of ${body.expires_at-expected}ms`);
+    }
     data={id:issuedId,user_id:id,description:body.description,is_active:true,expires_at:body.expires_at,token:secret};
     accountTokens.set(issuedId,data);res.statusCode=201;
    }else{assert.equal(url.searchParams.get('per_page'),'50');data=[...accountTokens.values()].filter(item=>item.user_id===id);}
