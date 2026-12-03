@@ -6,6 +6,7 @@ const { pathToFileURL } = require('node:url');
 const { MattermostClient } = require('./client.cjs');
 const { registerFiles } = require('./files.cjs');
 const { PublicLinkPreviews } = require('./public-link-previews.cjs');
+const { validateTools, resolveToolLink } = require('./external-tools.cjs');
 const { registerComposer } = require('./composer.cjs');
 const { PersonalStore } = require('./personal.cjs');
 const { GiphyService } = require('./giphy.cjs');
@@ -136,6 +137,32 @@ if (singleInstance) app.whenReady().then(async () => {
   app.on('before-quit', () => publicLinkPreviews.reset());
   const giphy = new GiphyService(client, (...args) => net.fetch(...args));
   const personal = new PersonalStore(path.join(app.getPath('userData'), 'personal-settings.json'));
+  const toolSettings = () => {
+    if (!client.me) throw Error('먼저 로그인해 주세요.');
+    return JSON.stringify(['external-tools', client.server]);
+  };
+  const toolsFor = async key => validateTools((await personal.get(key)).externalTools || []);
+  const openExternalLink = async address => {
+    if (!client.me) return electron.shell.openExternal(address);
+    const session = client.mediaKey;
+    const tools = await toolsFor(toolSettings());
+    if (session !== client.mediaKey) throw Error('계정이 변경되었습니다.');
+    return electron.shell.openExternal(resolveToolLink(address, tools));
+  };
+  handle('getExternalTools', () => toolsFor(toolSettings()));
+  handle('saveExternalTools', async value => {
+    const key = toolSettings();
+    const externalTools = validateTools(value);
+    await personal.mutate(key, data => ({ ...data, externalTools }));
+    return externalTools;
+  });
+  handle('openExternalTool', async index => {
+    const session = client.mediaKey;
+    const tools = await toolsFor(toolSettings());
+    if (session !== client.mediaKey) throw Error('계정이 변경되었습니다.');
+    if (!Number.isSafeInteger(index) || !tools[index]) throw Error('등록된 도구를 확인해 주세요.');
+    return electron.shell.openExternal(tools[index].url);
+  });
   const account = () => { if (!client.me) throw new Error('먼저 로그인해 주세요.'); return JSON.stringify([client.server, client.me.id]); };
   handle('getPersonalSettings', () => personal.get(account()));
   handle('savePersonalSettings', (field, value) => personal.update(account(), field, value));
@@ -194,7 +221,7 @@ if (singleInstance) app.whenReady().then(async () => {
     catch (error) { if (error.status === 401 || error.status === 403) await sessions.clear(); throw error; }
   });
   registerFiles(client, handle, () => chatWindows.owner()||win, giphy, publicLinkPreviews);
-  const resetComposer = registerComposer(client, handle, () => chatWindows.owner()||win, giphy);
+  const resetComposer = registerComposer(client, handle, () => chatWindows.owner()||win, giphy, openExternalLink);
   handle('disconnect', async () => {incomingReady=false;desktop.resetActivation(); chatWindows.closeFloating();systemConsole.close(); typing.stop(); await sessions.clear(); resetComposer(); giphy.reset(); publicLinkPreviews.reset(); const connected=!!client.me;try{return await client.disconnect();}finally{if(connected)chatWindows.broadcast('account:cleared');} });
   for (const method of ['channelMembers', 'setChannelNotify', 'myStatus', 'browseChannels', 'joinChannel', 'createChannel', 'createGroup', 'channelDetail', 'addChannelMember', 'leaveChannel', 'patchChannel', 'savedPostIds', 'savedPosts', 'setSavedPost', 'executeCommand', 'postAction']) handle(method, (...args) => client[method](...args));
   handle('autocompleteCommands', (...args) => client.autocompleteCommands(...args));

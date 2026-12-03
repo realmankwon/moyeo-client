@@ -236,6 +236,10 @@ function renderShell() {
   $('#theme-toggle').onclick = () => setTheme(activeTheme() === 'dark' ? 'light' : 'dark'); paintThemeToggle();
   $('#nav-settings').onclick = openSettings;
   $('#new-chat').onclick = $('#nav-people').onclick = openPeople;
+  if (!state.demo && !isFloating && api?.getExternalTools) {
+    $('#nav-chats').insertAdjacentHTML('afterend', '<button class="nav-button" id="nav-external-tools" type="button" title="외부 도구"><span>외부 도구</span></button>');
+    $('#nav-external-tools').onclick = () => { openSettings(); $('#external-tools-section')?.scrollIntoView({ block: 'start' }); };
+  }
   $('#nav-chats').onclick = () => $('#channel-search').focus();
   $('#logout').onclick = logout;
   $('#channel-search').oninput = event => { state.search = event.target.value; renderChannelList(); };
@@ -486,6 +490,73 @@ async function openPeople() {
   };
   dialog.showModal(); $('#people-search').focus();
 }
+function mountExternalTools(dialog) {
+  if (!state.me || state.demo || isFloating || !api?.getExternalTools) return;
+  const epoch = state.generation;
+  $('.dialog-footer', dialog).insertAdjacentHTML('beforebegin', '<section class="settings-section" id="external-tools-section"><p class="section-label">외부 도구</p><div id="external-tools-list">불러오는 중…</div></section>');
+  const section = $('#external-tools-section', dialog);
+  api.getExternalTools().then(saved => {
+    if (!section.isConnected || epoch !== state.generation) return;
+    let tools = saved;
+    let dirty = false;
+    let saving = false;
+    const read = () => [...section.querySelectorAll('[data-tool-row]')].map(row => ({
+      name: row.querySelector('[data-tool-name]').value,
+      url: row.querySelector('[data-tool-url]').value,
+      source: row.querySelector('[data-tool-source]').value,
+    }));
+    function render() {
+      section.innerHTML = `<p class="section-label">외부 도구</p><p class="dialog-intro">이 Mattermost 서버에서 사용할 HTTPS 주소를 저장합니다. 기존 알림 링크를 실행 주소로 바꾸려면 알림 링크도 입력하세요.</p>
+        ${tools.map((tool, index) => `<fieldset data-tool-row class="settings-section"><legend>외부 도구</legend>
+          <label class="field"><span>도구 이름</span><input data-tool-name maxlength="60" value="${esc(tool.name)}"></label>
+          <label class="field"><span>실행 URL</span><input data-tool-url maxlength="2048" value="${esc(tool.url)}" placeholder="https://"></label>
+          <label class="field"><span>알림 링크 (선택)</span><input data-tool-source maxlength="2048" value="${esc(tool.source)}" placeholder="https://"></label>
+          <button type="button" class="secondary" data-tool-open="${index}" ${dirty ? 'disabled' : ''}>열기</button>
+          <button type="button" class="text-btn" data-tool-remove="${index}">삭제</button>
+        </fieldset>`).join('')}
+        <button type="button" class="secondary" id="external-tool-add" ${tools.length >= 20 ? 'disabled' : ''}>도구 추가</button>
+        <button type="button" class="primary" id="external-tools-save" ${dirty && !saving ? '' : 'disabled'}>도구 저장</button>`;
+      section.oninput = () => {
+        dirty = true;
+        section.querySelectorAll('[data-tool-open]').forEach(button => button.disabled = true);
+        $('#external-tools-save', section).disabled = saving;
+      };
+      $('#external-tool-add', section).onclick = () => {
+        tools = [...read(), { name: '', url: '', source: '' }];
+        dirty = true;
+        render();
+        section.querySelector('[data-tool-row]:last-of-type [data-tool-name]')?.focus();
+      };
+      section.querySelectorAll('[data-tool-remove]').forEach(button => button.onclick = () => {
+        tools = read().filter((_, index) => index !== Number(button.dataset.toolRemove));
+        dirty = true;
+        render();
+      });
+      section.querySelectorAll('[data-tool-open]').forEach(button => button.onclick = () => {
+        api.openExternalTool(Number(button.dataset.toolOpen)).catch(error => toast(error.message));
+      });
+      $('#external-tools-save', section).onclick = async () => {
+        const value = read();
+        saving = true;
+        section.querySelectorAll('input, button').forEach(control => control.disabled = true);
+        try {
+          tools = await api.saveExternalTools(value);
+          dirty = false;
+          if (section.isConnected && epoch === state.generation) toast('외부 도구를 저장했습니다.');
+        } catch (error) {
+          tools = value;
+          if (section.isConnected && epoch === state.generation) toast(error.message);
+        } finally {
+          saving = false;
+          if (section.isConnected && epoch === state.generation) render();
+        }
+      };
+    }
+    render();
+  }).catch(error => {
+    if (section.isConnected && epoch === state.generation) $('#external-tools-list', section).textContent = error.message;
+  });
+}
 function openSettings() {
   const dialog = $('#settings-dialog');
   const imageRows = [['logo', '앱 로고', 'chat'], ['chatIcon', '채팅 메뉴 아이콘', 'chat'], ['peopleIcon', '사람 메뉴 아이콘', 'people'], ['settingsIcon', '설정 메뉴 아이콘', 'settings']];
@@ -508,6 +579,7 @@ function openSettings() {
     };
   }
   serverSettings.mount(dialog);
+  mountExternalTools(dialog);
   if(state.me&&!state.demo&&!isFloating){$('.dialog-footer',dialog).insertAdjacentHTML('beforebegin','<section class="settings-section"><button type="button" class="secondary" id="test-notification">알림 테스트</button><p class="dialog-intro">작업표시줄의 Moyeo 알림을 클릭해 현재 대화방으로 돌아오는지 확인합니다.</p></section>');$('#test-notification').onclick=async()=>{try{await api.testNotification(state.selected);dialog.close();toast('Moyeo 테스트 알림을 표시했습니다.');}catch(error){toast(error.message);}};}
   $('.dialog-footer', dialog).insertAdjacentHTML('beforebegin', `<section class="settings-section"><label class="sound-setting"><input id="sound-enabled" type="checkbox" ${state.settings.soundEnabled !== false ? 'checked' : ''}> 새 메시지 알림 소리</label><p class="dialog-intro" style="margin-top:10px;margin-bottom:0">창을 닫으면 트레이에서 계속 실행됩니다.<br>완전히 끝내려면 트레이 메뉴에서 ‘완전히 종료’를 선택하세요.</p></section>`);
   $('.dialog-footer', dialog).insertAdjacentHTML('beforebegin', `<section class="settings-section"><label class="sound-setting"><input id="auto-login" type="checkbox" ${state.settings.autoLogin !== false ? 'checked' : ''}> 로그인 기억 · 다음 실행 시 자동 로그인</label><label class="sound-setting" style="margin-top:12px"><input id="start-at-login" type="checkbox" ${state.settings.startAtLogin ? 'checked' : ''}> ${state.settings.platform === 'darwin' ? 'Mac 로그인 시 메뉴 막대로 실행' : '윈도우 시작 시 트레이로 실행'}</label><p class="dialog-intro" style="margin-top:10px;margin-bottom:0">자동 로그인은 이 운영체제 사용자 계정에서 사용할 수 있습니다.<br>앱을 이동하면 시작 실행 옵션을 다시 저장하세요.</p></section>`);

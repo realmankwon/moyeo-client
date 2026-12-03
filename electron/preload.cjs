@@ -52,4 +52,5 @@ api.clearIncoming = id => ipcRenderer.invoke('clearIncoming', id);
 api.onIncomingOpen = listener => { const handler = (_event, id) => listener(id); ipcRenderer.on('incoming:open', handler); return () => ipcRenderer.removeListener('incoming:open', handler); };
 api.onIncomingSound = listener => { const handler = () => listener(); ipcRenderer.on('incoming:sound', handler); return () => ipcRenderer.removeListener('incoming:sound', handler); };
 api.onSoundSetting = listener => { const handler = (_event, enabled) => listener(enabled); ipcRenderer.on('incoming:sound-setting', handler); return () => ipcRenderer.removeListener('incoming:sound-setting', handler); };
+for (const name of ['getExternalTools', 'saveExternalTools', 'openExternalTool']) api[name] = (...args) => ipcRenderer.invoke(name, ...args);
 contextBridge.exposeInMainWorld('messenger', api);
