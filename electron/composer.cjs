@@ -1,10 +1,10 @@
-const { dialog, app } = require('electron');
+const { dialog, shell, app } = require('electron');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 
-function registerComposer(client, handle, getWindow, giphy, openExternalLink) {
+function registerComposer(client, handle, getWindow, giphy) {
   const staged = new Map();
   let session = client.mediaKey;
   function current() { if (session !== client.mediaKey) { staged.clear(); session = client.mediaKey; } if (!client.me) throw new Error('먼저 로그인해 주세요.'); }
@@ -61,11 +61,7 @@ function registerComposer(client, handle, getWindow, giphy, openExternalLink) {
     const task = saveQueue.catch(() => {}).then(async () => { const data = await readRecent(); data[key] = values; await fsp.writeFile(recentPath, JSON.stringify(data)); });
     saveQueue = task; return task;
   });
-  handle('openLink', value => {
-    const url = new URL(value);
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('이 링크는 열 수 없습니다.');
-    return openExternalLink(url.href);
-  });
+  handle('openLink', value => { const url = new URL(value); if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('이 링크는 열 수 없습니다.'); return shell.openExternal(url.href); });
   return () => { staged.clear(); };
 }
 module.exports = { registerComposer };
