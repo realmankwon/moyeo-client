@@ -383,7 +383,7 @@
 :where(:root[data-theme="dark"]) .mail-notice-meta > time{color:inherit}
 :where(:root[data-theme="dark"]) .mail-notice-excerpt{color:#a0acc0}
 :where(:root[data-theme="dark"]) .mail-notice-body{border-top:1px solid #2b323c}
-:where(:root[data-theme="dark"]) .mail-notice-body blockquote{color:inherit}
+:where(:root[data-theme="dark"]) .mail-notice-body .mail-notice-quote{color:inherit}
 /* server-settings.css */
 :where(:root[data-theme="dark"]) .settings-scopes{border-top:1px solid #2e3540}
 :where(:root[data-theme="dark"]) .settings-scopes p,:where(:root[data-theme="dark"]) .scope-note{color:#748398}

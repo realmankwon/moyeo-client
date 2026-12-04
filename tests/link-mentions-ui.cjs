@@ -7,7 +7,11 @@ const fullMessage=[
  '#### 📩 새 메일 수신', '**발신:** "채용 알림" &lt;jobs@\u200bexample\\.org&gt;', '**제목:** \\[검증\\] 본문 전체', '',
  '**본문**', '# 지원자 안내', '', '첫 문단의 **강조**와 _기울임_.', '',
  '| 이름 | 경력 |', '| --- | --- |', '| 김OO | 1년 |', '| 이OO | 2년 |', '',
- '- 서류 확인', '- 인터뷰 진행', '', '> 이전 메일에 대한 답변입니다.', '',
+ '- 서류 확인', '- 인터뷰 진행', '', '> 이전 메일에 대한 답변입니다.',
+ '>', '> ', '> ', '> **Subject :** 전달된 안내', '>', '>', '>',
+ '> **Date :** 2026-11-27', '>', '>', '> **From :** 담당자 &lt;test@\u200bexample\\.org&gt;',
+ '> ', '> ', '> 전달된 첫 문단입니다.', '>', '>', '> 전달된 마지막 문단입니다.', '',
+ '답장 후속 문단', '', '> ', '> ', '',
  '안내 자료 확인', 'https&#58;//example\\.org/a', '&lt;img src=x onerror=evil&gt; @\u200bhere',
  ...Array.from({length:8},(_,index)=>('추가 본문 '+(index+1)+' ').repeat(15).trim()),
  '요약에서 사라졌던 마지막 문장',
@@ -54,12 +58,19 @@ const mailMessage=[
   await expect(fullCard.getByRole('heading')).toHaveText(fullSubject);
   await expect(fullCard.locator('.mail-notice-meta')).toContainText('jobs@example.org');
   await expect(body.locator('.message-heading')).toHaveText('지원자 안내');
-  await expect(body.locator('strong').last()).toHaveText('강조');
+  await expect(body.locator('strong').getByText('강조',{exact:true})).toHaveCount(1);
   await expect(body.locator('em')).toHaveText('기울임');
   await expect(body.getByRole('row')).toHaveCount(3);
   await expect(body.getByRole('cell',{name:'2년'})).toBeVisible();
   await expect(body.locator('.message-list-item')).toHaveCount(2);
-  await expect(body.locator('blockquote')).toHaveText('이전 메일에 대한 답변입니다.');
+  const quote=body.locator('blockquote');
+  await expect(quote).toHaveCount(1);
+  assert.equal(await quote.textContent(), '이전 메일에 대한 답변입니다.\n\nSubject : 전달된 안내\nDate : 2026-11-27\nFrom : 담당자 <test@example.org>\n\n전달된 첫 문단입니다.\n\n전달된 마지막 문단입니다.');
+  await expect(quote).not.toContainText('답장 후속 문단');
+  const priorTheme=await page.evaluate(()=>document.documentElement.dataset.theme);
+  await page.evaluate(()=>{document.documentElement.dataset.theme='dark';});
+  await quote.screenshot({path:path.join(root,'test-results/mail-forwarded-dark.png')});
+  await page.evaluate(theme=>{if(theme)document.documentElement.dataset.theme=theme;else delete document.documentElement.dataset.theme;},priorTheme);
   await expect(body).toContainText('https://example.org/a');
   await expect(body).toContainText('<img src=x onerror=evil> @here');
   await expect(body).toContainText('요약에서 사라졌던 마지막 문장');
