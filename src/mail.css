@@ -40,7 +40,11 @@
   white-space: pre-wrap;
   line-height: 1.55;
 }
-.mail-notice-body blockquote { margin-block: 0; color: inherit; }
+.mail-notice-body .mail-notice-quote {
+  margin: 0;
+  padding: 0 0 0 12px;
+  color: inherit;
+}
 .mail-notice-body .message-heading { margin: 0; line-height: 1.4; }
 .mail-notice-body .message-list-item { display: inline; }
 .mail-notice-body .message-table { white-space: normal; }

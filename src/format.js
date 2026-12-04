@@ -86,11 +86,40 @@
     });
   }
 
-  function formatBlocks(text, mail) {
+  const quoteLine = /^ {0,3}&gt;[ \t]?/;
+  const quotedMailField = /^(?:<strong>)?(?:subject|date|sent|from|to|cc|bcc|reply-to|제목|일시|날짜|보낸\s*사람|받는\s*사람|참조|숨은\s*참조)(?:<\/strong>)?\s*[:：]/i;
+
+  function compactMailQuote(lines) {
+    const result = [];
+    let paragraphBreak = false;
+    for (const line of lines) {
+      if (!line.trim()) {
+        paragraphBreak = result.length > 0;
+        continue;
+      }
+      if (paragraphBreak && !(quotedMailField.test(result.at(-1)) && quotedMailField.test(line))) result.push('');
+      result.push(line);
+      paragraphBreak = false;
+    }
+    return result.join('\n');
+  }
+
+  function formatBlocks(text, mail, quoteDepth = 0) {
     const lines = text.split('\n'), blocks = [];
     const cells = line => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(cell => cell.trim());
     for (let index = 0; index < lines.length; index++) {
       const line = lines[index];
+      if (mail && quoteDepth < 8 && quoteLine.test(line)) {
+        const quoted = [];
+        do {
+          quoted.push(lines[index].replace(quoteLine, ''));
+          index++;
+        } while (quoteLine.test(lines[index] || ''));
+        index--;
+        const compact = compactMailQuote(quoted);
+        if (compact) blocks.push(`<blockquote class="mail-notice-quote">${formatBlocks(compact, true, quoteDepth + 1)}</blockquote>`);
+        continue;
+      }
       // GitHub-style table: a header row followed by a |---|---| separator.
       if (line.includes('|') && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[index + 1] || '') && (lines[index + 1] || '').includes('-')) {
         const head = cells(line), align = cells(lines[index + 1]).map(cell => cell.startsWith(':') && cell.endsWith(':') ? 'center' : cell.endsWith(':') ? 'right' : '');
@@ -103,7 +132,7 @@
           continue;
         }
       }
-      if (/^&gt;\s?/.test(line)) blocks.push(`<blockquote>${line.replace(/^&gt;\s?/, '')}</blockquote>`);
+      if (!mail && /^&gt;\s?/.test(line)) blocks.push(`<blockquote>${line.replace(/^&gt;\s?/, '')}</blockquote>`);
       else if (/^#{1,6}\s/.test(line)) { const level = /^#+/.exec(line)[0].length; blocks.push(`<strong class="message-heading heading-${level}">${line.replace(/^#{1,6}\s+/, '')}</strong>`); }
       else if (/^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) blocks.push('<hr class="message-rule">');
       else if (/^(\s*)[-*]\s\[([ xX])\]\s/.test(line)) blocks.push(line.replace(/^(\s*)[-*]\s\[([ xX])\]\s(.*)$/, (_, indent, mark, rest) => `<span class="message-list-item message-task${mark === ' ' ? '' : ' done'}">${indent}${mark === ' ' ? '☐' : '☑'} ${rest}</span>`));
