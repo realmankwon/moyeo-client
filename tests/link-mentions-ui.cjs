@@ -2,6 +2,16 @@ const {_electron:electron,expect}=require('@playwright/test'),fs=require('node:f
 const root=path.resolve(__dirname,'..'),me='a'.repeat(26),other='b'.repeat(26),outside='f'.repeat(26),room='c'.repeat(26),late='d'.repeat(26),rich='e'.repeat(26),mention='g'.repeat(26);
 const mail='h'.repeat(26),webmail='https://mail.example.org/',tracker='https://tracking.example.org/redirect?mail=fixture',logo='https://cdn.example.org/logo.png';
 const mailSubject='[채용 안내] 새 추천 인재가 도착했어요';
+const fullMail='i'.repeat(26),fullSubject='[검증] 본문 전체';
+const fullMessage=[
+ '#### 📩 새 메일 수신', '**발신:** "채용 알림" &lt;jobs@\u200bexample\\.org&gt;', '**제목:** \\[검증\\] 본문 전체', '',
+ '**본문**', '# 지원자 안내', '', '첫 문단의 **강조**와 _기울임_.', '',
+ '| 이름 | 경력 |', '| --- | --- |', '| 김OO | 1년 |', '| 이OO | 2년 |', '',
+ '- 서류 확인', '- 인터뷰 진행', '', '> 이전 메일에 대한 답변입니다.', '',
+ '안내 자료 확인', 'https&#58;//example\\.org/a', '&lt;img src=x onerror=evil&gt; @\u200bhere',
+ ...Array.from({length:8},(_,index)=>('추가 본문 '+(index+1)+' ').repeat(15).trim()),
+ '요약에서 사라졌던 마지막 문장',
+].join('\n');
 const mailMessage=[
  '#### 📩 새 메일 수신', '**발신:** "채용 알림" <jobs@example.org>', '**제목:** '+mailSubject, '**일시:** 2026-11-27 10:00:49', '',
  '**미리보기**', '> 채용팀', '', `> [${logo}]${tracker}`, '',
@@ -12,6 +22,7 @@ const mailMessage=[
  const embed=(url,title,image)=>({embeds:[{type:'opengraph',url,data:{title,description:'문서 설명입니다.',site_name:'Example 문서',images:image?[{url:image}]:[]}}]});
  const posts=[{id:late,channel_id:room,user_id:other,message:'https://example.org/late',create_at:now-600000},...Array.from({length:25},(_,i)=>({id:String(1000+i).padStart(26,'0'),channel_id:room,user_id:other,message:'검증 메시지 '+i,metadata:{embeds:[]},create_at:now-580000+i*15000})),{id:rich,channel_id:room,user_id:other,message:'자료 https://example.org/article',metadata:embed('https://example.org/article','문서 제목 <img onerror=evil>','/api/v4/image?url=https%3A%2F%2Fcdn.example.org%2Fcover.png'),create_at:now-2000},{id:mention,channel_id:room,user_id:other,message:'**@alice** (@bob.smith) @outside @here mail@example.com `@code` https://preview.example.org/@path',metadata:{embeds:[]},create_at:now-1000}];
  posts.push({id:mail,channel_id:room,user_id:me,message:mailMessage,metadata:embed(logo,'메일 로고',logo),create_at:now});
+ posts.push({id:fullMail,channel_id:room,user_id:me,message:fullMessage,metadata:embed(logo,'메일 로고',logo),create_at:now+10});
  const server=http.createServer(async(req,res)=>{const parts=[];for await(const part of req)parts.push(part);const body=parts.length?JSON.parse(Buffer.concat(parts).toString()):{},url=new URL(req.url,'http://fixture'),route=url.pathname;requests.push({route,method:req.method,url:url.search,auth:!!req.headers.authorization});res.setHeader('Content-Type','application/json');let value={};
   if(route==='/api/v4/users/login'){res.setHeader('Token','fixture');value=users.get(me);}else if(route==='/api/v4/users/me')value=users.get(me);else if(route==='/api/v4/users/me/channels')value=[{id:room,name:'test',display_name:'링크·멘션 검증',type:'O'}];else if(route==='/api/v4/users/me/teams'||route==='/api/v4/users/me/preferences'||route==='/api/v4/emoji')value=[];
   else if(route==='/api/v4/users/ids')value=body.map(id=>users.get(id));
@@ -37,10 +48,24 @@ const mailMessage=[
   await article(rich).locator('.message-link-preview').click();assert.deepEqual(await app.evaluate(()=>globalThis.__openedLinks),['https://example.org/article']);await article(mention).locator('[data-user-mention=outside]').click();await expect(page.locator('#profile-dialog')).toBeVisible();await expect(page.locator('#profile-dialog')).toContainText('외부 사용자');await page.locator('#profile-close').click();assert.equal(requests.filter(req=>req.route==='/api/v4/users/username/outside').length,1);
   const mailCard=article(mail).locator('.mail-notice');await expect(mailCard.getByRole('heading')).toHaveText(mailSubject);await expect(mailCard.locator('.mail-notice-meta')).toContainText('jobs@example.org');
   await expect(mailCard.locator('.mail-notice-excerpt')).toHaveText('채용팀 동종 업계에서 주목하는 인재를 모았어요. 추천 인재 3명 <채용팀 드림>');
-  await expect(article(mail).locator('.message-link-preview, .inline-remote-gif')).toHaveCount(0);await expect(mailCard.locator('[data-link]')).toHaveCount(1);await expect(page.locator('.row-preview')).toHaveText(mailSubject);
+  await expect(article(mail).locator('.message-link-preview, .inline-remote-gif, [data-link]')).toHaveCount(0);await expect(page.locator('.row-preview')).toHaveText(fullSubject);
   await expect(article(mail).locator('.bubble')).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
-  await mailCard.screenshot({path:path.join(root,'test-results/mail-notice.png')});
-  const mailAction=mailCard.getByRole('button',{name:'웹메일에서 열기'});await mailAction.click();assert.deepEqual(await app.evaluate(()=>globalThis.__openedLinks),['https://example.org/article',webmail]);
+  const fullCard=article(fullMail).locator('.mail-notice'),body=fullCard.locator('.mail-notice-body');
+  await expect(fullCard.getByRole('heading')).toHaveText(fullSubject);
+  await expect(fullCard.locator('.mail-notice-meta')).toContainText('jobs@example.org');
+  await expect(body.locator('.message-heading')).toHaveText('지원자 안내');
+  await expect(body.locator('strong').last()).toHaveText('강조');
+  await expect(body.locator('em')).toHaveText('기울임');
+  await expect(body.getByRole('row')).toHaveCount(3);
+  await expect(body.getByRole('cell',{name:'2년'})).toBeVisible();
+  await expect(body.locator('.message-list-item')).toHaveCount(2);
+  await expect(body.locator('blockquote')).toHaveText('이전 메일에 대한 답변입니다.');
+  await expect(body).toContainText('https://example.org/a');
+  await expect(body).toContainText('<img src=x onerror=evil> @here');
+  await expect(body).toContainText('요약에서 사라졌던 마지막 문장');
+  await expect(body).toHaveCSS('overflow','visible');
+  await expect(article(fullMail).locator('.message-link-preview, .inline-remote-gif, img[onerror], [data-link], .message-mention')).toHaveCount(0);
+  await fullCard.screenshot({path:path.join(root,'test-results/mail-notice.png')});
   // Real-time message edits replace the preview with data for the new URL.
   posts.find(post=>post.id===rich).message='수정 https://example.org/updated';posts.find(post=>post.id===rich).metadata=embed('https://example.org/updated','수정된 미리보기','https://cdn.example.org/updated.png');for(const socket of websocket.clients)socket.send(JSON.stringify({event:'post_edited',seq:socket.sequence++,data:{post:JSON.stringify(posts.find(post=>post.id===rich))}}));
   await expect(article(rich).locator('.message-link-preview strong')).toHaveText('수정된 미리보기');await expect(article(rich).locator('.message-link-preview')).toHaveAttribute('data-link','https://example.org/updated');assert.equal(requests.filter(req=>req.route==='/api/v4/posts/'+late).length,1,'Hydrated metadata is reused across rerenders');
