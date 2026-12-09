@@ -256,6 +256,11 @@
 :where(:root[data-theme="dark"]) .reply-reference-jump{color:var(--bubble-ink,#8b9cb1);text-decoration:underline}
 :where(:root[data-theme="dark"]) .reply-reference-jump:hover{background:#56667b20}
 :where(:root[data-theme="dark"]) .reply-reference-jump:focus-visible{outline:2px solid #8b9cb1}
+:where(:root[data-theme="dark"]) .thread-add-photos{border:1px solid var(--line);color:var(--ink-2)}
+:where(:root[data-theme="dark"]) .thread-add-photos:hover{background:var(--surface-2);color:var(--ink)}
+:where(:root[data-theme="dark"]) #thread-photo-status{color:var(--ink-2)}
+:where(:root[data-theme="dark"]) #message-bulk-bar{border-bottom:1px solid var(--line);background:var(--surface-2)}
+:where(:root[data-theme="dark"]) .message-delete-choice input{accent-color:var(--accent)}
 /* reactions.css */
 :where(:root[data-theme="dark"]) .reaction-pill{background:var(--bubble-bg,#181a1d);color:var(--bubble-ink,#8797af);border:1px solid #5362754f}
 :where(:root[data-theme="dark"]) .reaction-pill.mine{border-color:#758fc6;background:#182848;color:#859ecc}

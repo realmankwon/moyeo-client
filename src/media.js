@@ -220,11 +220,13 @@ const media = (() => {
       const user = state.users[root?.user_id];
       const date = root?.create_at ? new Date(root.create_at).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' }) : '';
       const message = root ? root.message : root === null ? '원문을 확인할 수 없습니다.' : '원문 확인 중…';
+      const addPhotos = root ? messageActions.threadPhotoButton(group[0].thread_id) : '';
       return `<details class="library-message-group" data-library-group="${esc(key)}" data-library-post="${esc(group[0].thread_id || '')}" ${openLibraryGroups.has(key) ? 'open' : ''}>
         <summary class="library-message-summary"><span class="library-message-heading">
           ${message ? `<span class="library-message-text" title="${esc(message)}">${esc(message)}</span>` : ''}
           ${user ? `<strong>${esc(displayName(user))}</strong>` : ''}${date ? `<time>${esc(date)}</time>` : ''}<span>파일 ${group.length}개</span>
         </span></summary>
+        ${addPhotos ? `<p class="library-thread-actions">${addPhotos}</p>` : ''}
         <div class="${layout}">${group.map(ref => libraryCard(ref, false)).join('')}</div>
       </details>`;
     }).join('');
@@ -453,10 +455,10 @@ const media = (() => {
     $('#viewer-dialog').close(); $('#library-dialog').close();
     files = new Map(); pending = new Map(); libraries = new Map(); failedFiles = new Set(); viewing = null; activeChannel = null; libraryView = 'files';
   }
-  function forgetPost(id) {
+  function forgetPost(id, includeReplies = false) {
     for (const lib of libraries.values()) {
       if (lib.roots.has(id)) lib.roots.set(id, null);
-      for (const [file, ref] of lib.refs) if (ref.post_id === id) lib.refs.delete(file);
+      for (const [file, ref] of lib.refs) if (ref.post_id === id || (includeReplies && ref.thread_id === id)) lib.refs.delete(file);
     }
     renderLibrary();
   }

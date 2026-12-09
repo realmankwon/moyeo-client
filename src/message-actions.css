@@ -3,3 +3,17 @@
 .message-context-menu{position:fixed;z-index:20;min-width:175px;padding:6px;border:1px solid #dce2eb;border-radius:11px;background:#fff;color:#34455b;box-shadow:0 8px 35px #1d2e4830}.message-context-menu[hidden]{display:none}.message-context-menu button{display:block;width:100%;text-align:left;padding:9px 14px;border-radius:6px;font-size:12px}.message-context-menu button:hover,.message-context-menu button:focus-visible{background:#edf3fd;outline:none;color:#375d94}.message-context-menu [data-post-action=delete]{color:#bc6161}
 
 .reply-reference-heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;margin-bottom:5px}.reply-reference-heading .reply-reference-author{margin-bottom:0;min-width:0;overflow-wrap:anywhere}.reply-reference-jump{flex-shrink:0;padding:3px 5px;border-radius:5px;color:var(--bubble-ink,#526b8b);font-size:11px;line-height:1.5;text-decoration:underline;text-underline-offset:3px}.reply-reference-jump:hover{background:#879fbd20}.reply-reference-jump:focus-visible{outline:2px solid #526b8b;outline-offset:2px}
+
+.reply-reference-actions{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px}
+.thread-add-photos{padding:3px 6px;border-radius:5px;border:1px solid var(--line);color:var(--ink-2);font-size:11px;line-height:1.5;white-space:nowrap}
+.thread-add-photos:hover{background:var(--surface-2);color:var(--ink)}
+.library-thread-actions{display:flex;justify-content:flex-end;margin-bottom:5px}
+.thread-photo-files{display:flex;align-items:flex-start;gap:10px;margin:12px 0}
+#thread-photo-list{min-width:0;margin:0;padding-left:18px;overflow-wrap:anywhere;font-size:12px}
+#thread-photo-status{font-size:12px;color:var(--ink-2)}
+#message-bulk-bar{display:flex;flex:none;align-items:center;gap:6px;padding:6px 14px;border-bottom:1px solid var(--line);background:var(--surface-2);font-size:12px}
+#message-bulk-bar[hidden]{display:none}
+#message-bulk-count{flex:1}
+#message-bulk-bar button{padding:5px 9px;font-size:12px}
+.message-delete-choice{flex:none;align-self:center;display:grid;place-items:center;width:25px;min-height:28px;cursor:pointer}
+.message-delete-choice input{width:16px;height:16px;margin:0;accent-color:var(--accent)}
