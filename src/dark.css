@@ -133,6 +133,8 @@
 :where(:root[data-theme="dark"]) .viewer-zoom-controls small{color:#5c6d84}
 :where(:root[data-theme="dark"]) .viewer-zoom-controls #viewer-fit[aria-pressed=true]{background:#181a1d16}
 :where(:root[data-theme="dark"]) .library-message-group + .library-message-group{border-top:1px solid var(--line)}
+:where(:root[data-theme="dark"]) .library-message-summary::before{border-right:1px solid currentColor;border-bottom:1px solid currentColor}
+:where(:root[data-theme="dark"]) .library-message-summary:focus-visible{outline:2px solid var(--accent)}
 :where(:root[data-theme="dark"]) .library-message-heading{color:var(--ink-2)}
 :where(:root[data-theme="dark"]) .library-message-heading strong{color:var(--ink)}
 :where(:root[data-theme="dark"]) .library-message-text{color:var(--ink)}
