@@ -122,6 +122,27 @@ const messageActions = (() => {
     const root = state.posts.find(item => item.id === post.root_id) || originals.get(post.root_id);
     return `<div class="reply-reference" data-reply-reference="${esc(post.root_id)}" aria-label="답장 원문"><div class="reply-reference-inner">${root ? referenceBody(root) : '<p class="reply-reference-missing">원문을 불러오는 중…</p>'}</div></div>`;
   }
+  async function loadOriginal(id, channel) {
+    const epoch = state.generation, requests = originalRequests;
+    const cached = originals.get(id);
+    const inChannel = post => post?.id === id && (post.channel_id === channel || (state.demo && !post.channel_id));
+    if (inChannel(cached)) return cached;
+    let pending = requests.get(id);
+    try {
+      if (!pending) {
+        pending = state.demo ? Promise.resolve((state.demoPosts[channel] || []).find(post => post.id === id)) : api.post(id);
+        requests.set(id, pending);
+      }
+      const root = await pending;
+      if (epoch !== state.generation || !inChannel(root)) return null;
+      originals.set(id, root);
+      return root;
+    } catch {
+      return null;
+    } finally {
+      if (requests.get(id) === pending) requests.delete(id);
+    }
+  }
   async function hydrateReferences() {
     const epoch = state.generation, channel = state.selected;
     const roots = [...new Set(state.posts.map(post => post.root_id).filter(Boolean))];
@@ -129,18 +150,8 @@ const messageActions = (() => {
     let index = 0;
     await Promise.all(Array.from({ length: Math.min(4, roots.length) }, async () => {
       while (index < roots.length) {
-        const id = roots[index++]; let root = originals.get(id);
-        if (!root) {
-          try {
-            let pending = originalRequests.get(id);
-            if (!pending) { pending = state.demo ? Promise.resolve((state.demoPosts[channel] || []).find(post => post.id === id)) : api.post(id); originalRequests.set(id, pending); }
-            root = await pending;
-            if (epoch !== state.generation) return;
-            if (root && root.channel_id && root.channel_id !== channel) root = null;
-            if (root) originals.set(id, root);
-          } catch { root = null; }
-          finally { if (epoch === state.generation) originalRequests.delete(id); }
-        }
+        const id = roots[index++], root = await loadOriginal(id, channel);
+        if (epoch !== state.generation || channel !== state.selected) return;
         if (root && !root.delete_at) await hydrateUsers([root.user_id]).catch(() => {});
         if (epoch !== state.generation || channel !== state.selected) return;
         const area = $('#messages'), bottom = area && area.scrollHeight - area.scrollTop - area.clientHeight < 100;
@@ -233,5 +244,5 @@ const messageActions = (() => {
     const button = event.target.closest('[data-post-action]'); if (button) { event.preventDefault(); const selection = menuSelection; closeMenu(); run(button.dataset.postAction, button.dataset.postId, selection); }
   });
   function reset() { replies = new Map(); originals = new Map(); originalRequests = new Map(); ticket++; $('#message-dialog').close(); closeMenu(); }
-  return { mount, paintReply, replyRoot, sent, hold, restore, controls, annotation, reference, hydrateReferences, captureSelection, holdsSelection, reset };
+  return { mount, paintReply, replyRoot, sent, hold, restore, controls, annotation, reference, hydrateReferences, loadOriginal, captureSelection, holdsSelection, reset };
 })();

@@ -1,9 +1,14 @@
 const {_electron:electron,expect}=require('@playwright/test');const fs=require('node:fs/promises'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');const {WebSocketServer}=require('ws');
 const root=path.resolve(__dirname,'..'),me='a'.repeat(26),other='b'.repeat(26),room='c'.repeat(26),team='d'.repeat(26),postId='e'.repeat(26);const ids=Array.from({length:213},(_,i)=>String(300+i).padStart(26,'0'));
-(async()=>{let app,websocket,denied=true,slowOpened=0;const bytes=new Map(),meta=new Map(),requests=[],now=Date.now();const posts=[...Array.from({length:207},(_,i)=>({id:String(1000+i).padStart(26,'0'),channel_id:room,user_id:other,message:'이전 사진 '+i,create_at:now-300000+i*1000,file_ids:[ids[i+6]]})),{id:'f'.repeat(26),channel_id:room,user_id:other,message:'큰 파일',create_at:now-20000,file_ids:[ids[5]]},{id:postId,channel_id:room,user_id:other,message:'한번에 보낸 파일',create_at:now-1000,file_ids:[ids[1],ids[2],ids[0],ids[3],ids[4]]}];
+const olderPostId=i=>String(1000+i).padStart(26,'0'),tocRoot='9'.repeat(26),missingRoot='8'.repeat(26);
+(async()=>{let app,websocket,denied=true,slowOpened=0;const bytes=new Map(),meta=new Map(),requests=[],now=Date.now();
+ const original={id:tocRoot,channel_id:room,user_id:other,message:'TOC Asia 2026',create_at:now-320000};
+ const posts=[...Array.from({length:207},(_,i)=>({id:olderPostId(i),channel_id:room,user_id:other,message:'이전 사진 '+i,create_at:now-300000+i*1000,file_ids:[ids[i+6]],root_id:({1:tocRoot,2:tocRoot,4:olderPostId(3),5:missingRoot})[i]||''})),{id:'f'.repeat(26),channel_id:room,user_id:other,message:'큰 파일',create_at:now-20000,file_ids:[ids[5]]},{id:postId,channel_id:room,user_id:other,message:'한번에 보낸 파일',create_at:now-1000,file_ids:[ids[1],ids[2],ids[0],ids[3],ids[4]]}];
  const server=http.createServer(async(req,res)=>{const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=chunks.length?JSON.parse(Buffer.concat(chunks).toString()):{},url=new URL(req.url,'http://fixture'),route=url.pathname;requests.push({route,method:req.method});res.setHeader('Content-Type','application/json');let value={};
   if(route==='/api/v4/users/login'){res.setHeader('Token','fixture');value={id:me};}else if(route==='/api/v4/users/me')value={id:me,username:'tester',roles:'system_user'};else if(route==='/api/v4/users/me/channels')value=[{id:room,type:'O',name:'files',display_name:'파일 검증',team_id:team,last_post_at:now}];else if(route==='/api/v4/users/me/teams')value=[{id:team,display_name:'검증'}];else if(route==='/api/v4/users/me/preferences'||route==='/api/v4/emoji')value=[];else if(route==='/api/v4/users/ids')value=body.map(id=>({id,username:id===me?'tester':'friend'}));
   else if(route==='/api/v4/channels/'+room+'/posts'){let end=posts.length;if(url.searchParams.has('before'))end=posts.findIndex(post=>post.id===url.searchParams.get('before'));const page=posts.slice(0,Math.max(0,end)).slice(-60);value={order:page.map(post=>post.id),posts:Object.fromEntries(page.map(post=>[post.id,post]))};}
+  else if(route==='/api/v4/posts/'+tocRoot)value=original;
+  else if(route==='/api/v4/posts/'+missingRoot){res.statusCode=404;return res.end('{"message":"missing post"}');}
   else if(route.includes('/files/')){const id=route.split('/')[4];if(route.endsWith('/info'))value=meta.get(id);else{if(id===ids[4]&&denied){res.statusCode=403;return res.end('{"message":"forbidden"}');}res.setHeader('Content-Type',meta.get(id)?.mime_type||'application/octet-stream');if(id===ids[5]){slowOpened++;const timer=setInterval(()=>res.write(Buffer.alloc(4096,65)),10);res.on('close',()=>clearInterval(timer));return;}return res.end(bytes.get(id));}}
   else if(route.endsWith('/reactions'))value=[];res.end(JSON.stringify(value));
  });websocket=new WebSocketServer({server});websocket.on('connection',socket=>{socket.on('message',raw=>{const value=JSON.parse(raw);if(value.action==='authentication_challenge')socket.send(JSON.stringify({event:'hello',data:{},seq:0}));else if(value.action==='ping')socket.send(JSON.stringify({seq_reply:value.seq,status:'OK'}));});});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -73,7 +78,21 @@ const root=path.resolve(__dirname,'..'),me='a'.repeat(26),other='b'.repeat(26),r
   await expect(libraryView).toHaveValue('files');
   await expect(groups).toHaveCount(0);
   await libraryView.selectOption('messages');
-  await expect(groups).toHaveCount(208);
+  await expect(groups).toHaveCount(206);
+  const tocGroup=page.locator(`[data-library-post="${tocRoot}"]`);
+  await expect(tocGroup.locator('.library-message-text')).toHaveText('TOC Asia 2026');
+  await expect(groups.last()).toHaveAttribute('data-library-post',tocRoot);
+  assert.equal(requests.filter(req=>req.route==='/api/v4/posts/'+tocRoot).length,1);
+  assert.deepEqual(await tocGroup.locator('[data-library-file]').evaluateAll(items=>items.map(item=>item.dataset.libraryFile)),[ids[7],ids[8]]);
+  await tocGroup.locator(`[data-library-file="${ids[8]}"]`).click();
+  await expect(viewer.locator('.viewer-count')).toHaveText('이 스레드의 사진 · 2 / 2 · ← → 이동');
+  await page.keyboard.press('ArrowLeft');
+  await expect(viewer.locator('.strip-item.active')).toHaveAttribute('data-strip',ids[7]);
+  await viewer.locator('#viewer-close').click();
+  const scannedGroup=page.locator(`[data-library-post="${olderPostId(3)}"]`);
+  await expect(scannedGroup.locator('.library-message-text')).toHaveText('이전 사진 3');
+  assert.deepEqual(await scannedGroup.locator('[data-library-file]').evaluateAll(items=>items.map(item=>item.dataset.libraryFile)),[ids[9],ids[10]]);
+  await expect(page.locator(`[data-library-post="${missingRoot}"] .library-message-text`)).toHaveText('원문을 확인할 수 없습니다.');
   const messageGroup=page.locator(`[data-library-post="${postId}"]`);
   await expect(groups.first()).toHaveAttribute('data-library-post',postId);
   await expect(messageGroup.locator('.library-message-text')).toHaveText('한번에 보낸 파일');
@@ -83,6 +102,7 @@ const root=path.resolve(__dirname,'..'),me='a'.repeat(26),other='b'.repeat(26),r
   await expect(strip).toHaveCount(2);
   await viewer.locator('#viewer-close').click();
   await page.locator('#file-sort').selectOption('oldest');
+  await expect(groups.first()).toHaveAttribute('data-library-post',tocRoot);
   await expect(groups.last()).toHaveAttribute('data-library-post',postId);
   await page.locator('#file-sort').selectOption('newest');
   await page.locator('[data-file-filter=all]').click();
@@ -102,6 +122,6 @@ const root=path.resolve(__dirname,'..'),me='a'.repeat(26),other='b'.repeat(26),r
   await page.screenshot({path:path.join(root,'test-results/batch-selection-grid.png')});await page.locator('[data-select-file="'+ids[5]+'"]').check();await page.locator('#library-save-selected').click();await expect.poll(()=>slowOpened).toBeGreaterThan(0);await page.locator('#library-cancel-save').click();await expect(page.locator('#library-batch-status')).toContainText('취소됨');assert.ok(!(await fs.readdir(folder)).some(name=>name.endsWith('.part')));
   // Closing the file dialog does not stop a job, but logging out invalidates its session and cleans partial files.
   await page.locator('#library-save-selected').click();await expect.poll(()=>slowOpened).toBeGreaterThan(1);await page.locator('#library-close').click();await page.locator('#logout').click();await expect(page.locator('#remember-login')).toBeVisible();await expect.poll(async()=>!(await fs.readdir(folder)).some(name=>name.endsWith('.part'))).toBe(true);assert.ok(!errors.some(error=>/ResizeObserver loop|TypeError|ReferenceError/.test(error)),errors.join('\n'));
-  console.log('PASS: message-scoped photo navigation, message/file library modes, sorting, filtering and saved selection, stable viewer geometry, grouped originals, retry and cancellation');
+  console.log('PASS: original-message groups for replies and thread-scoped photos, file view, sorting, filters, selection, stable viewer geometry, retry and cancellation');
  }finally{if(app)await app.close();for(const socket of websocket.clients)socket.terminate();websocket.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 })().catch(error=>{console.error(error);process.exitCode=1;});
