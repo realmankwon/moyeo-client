@@ -132,6 +132,10 @@
 :where(:root[data-theme="dark"]) .viewer-zoom-controls .secondary{border-color:#a9b1bf;color:inherit}
 :where(:root[data-theme="dark"]) .viewer-zoom-controls small{color:#5c6d84}
 :where(:root[data-theme="dark"]) .viewer-zoom-controls #viewer-fit[aria-pressed=true]{background:#181a1d16}
+:where(:root[data-theme="dark"]) .library-message-group + .library-message-group{border-top:1px solid var(--line)}
+:where(:root[data-theme="dark"]) .library-message-heading{color:var(--ink-2)}
+:where(:root[data-theme="dark"]) .library-message-heading strong{color:var(--ink)}
+:where(:root[data-theme="dark"]) .library-message-text{color:var(--ink)}
 :where(:root[data-theme="dark"]) .attachment-actions button{background:#181a1d9c;border:1px solid #353c47}
 :where(:root[data-theme="dark"]) .library-selection-tools #library-selection-count{color:#7d8da2}
 :where(:root[data-theme="dark"]) .library-batch-status{color:#7a8ea7}
