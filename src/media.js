@@ -11,17 +11,24 @@ const media = (() => {
   const size = bytes => bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round((bytes || 0) / 1024))} KB`;
   const errorText = error => error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
   function library(id) {
-    if (!libraries.has(id)) libraries.set(id, { refs: new Map(), cursor: undefined, complete: false, checked: 0, loading: false, error: '' });
+    if (!libraries.has(id)) libraries.set(id, { refs: new Map(), roots: new Map(), loadingRoots: false, cursor: undefined, complete: false, checked: 0, loading: false, error: '' });
     return libraries.get(id);
+  }
+  function postSummary(post) {
+    return { create_at: post.create_at, user_id: post.user_id, message: RichText.preview(post.message).slice(0, 160) };
   }
   function remember(posts, channel) {
     const lib = library(channel);
     for (const post of posts) {
       if (post.delete_at || !post.file_ids?.length) continue;
-      const message = RichText.preview(post.message).slice(0, 160);
+      const summary = postSummary(post), threadId = post.root_id || post.id;
+      if (post.root_id && !lib.roots.has(threadId)) lib.roots.set(threadId, undefined);
       for (const [position, id] of post.file_ids.entries()) {
-        lib.refs.set(id, { id, post_id: post.id, create_at: post.create_at, user_id: post.user_id, position, message });
+        lib.refs.set(id, { id, post_id: post.id, thread_id: threadId, position, ...summary });
       }
+    }
+    for (const post of posts) {
+      if (!post.root_id && lib.roots.has(post.id)) lib.roots.set(post.id, post.delete_at ? null : postSummary(post));
     }
   }
   function entries(channel = activeChannel) {
@@ -158,7 +165,32 @@ const media = (() => {
   function matches(file, category) {
     return category === 'all' || (category === 'media' ? ['image', 'video'].includes(kind(file)) : kind(file) === category);
   }
-  const attachmentOrder = (a, b) => (a.position ?? 0) - (b.position ?? 0);
+  function threadAttachmentOrder(a, b) {
+    if (a.post_id === b.post_id) return (a.position ?? 0) - (b.position ?? 0);
+    if (a.post_id === a.thread_id) return -1;
+    if (b.post_id === b.thread_id) return 1;
+    return a.create_at - b.create_at || a.post_id.localeCompare(b.post_id);
+  }
+  async function loadGroupRoots(channel, lib, refs) {
+    if (lib.loadingRoots) return;
+    const ids = [...new Set(refs.map(ref => ref.thread_id))]
+      .filter(id => lib.roots.has(id) && lib.roots.get(id) === undefined).slice(0, 4);
+    if (!ids.length) return;
+    lib.loadingRoots = true;
+    const epoch = state.generation;
+    try {
+      await Promise.all(ids.map(async id => {
+        const root = await messageActions.loadOriginal(id, channel);
+        if (epoch !== state.generation || lib.roots.get(id) !== undefined) return;
+        if (!root || root.root_id || root.delete_at) { lib.roots.set(id, null); return; }
+        remember([root], channel);
+        await hydrate(root.file_ids || []);
+      }));
+    } finally {
+      lib.loadingRoots = false;
+      if (epoch === state.generation && channel === activeChannel) renderLibrary();
+    }
+  }
   function libraryCard(ref, showDate) {
     const file = files.get(ref.id), type = kind(file), selected = selectedFiles.has(file.id);
     const visual = ['image', 'video'].includes(type);
@@ -170,19 +202,24 @@ const media = (() => {
       ${selectionMode ? `<label class="library-file-check"><input type="checkbox" data-select-file="${esc(file.id)}" aria-label="${esc(file.name)} 선택" ${selected ? 'checked' : ''}>선택</label><button type="button" class="library-preview" data-library-preview="${esc(file.id)}" aria-label="${esc(file.name)} 미리보기">미리보기</button>` : ''}
     </div>`;
   }
-  function messageGroups(refs, layout) {
+  function messageGroups(refs, layout, roots) {
     const groups = new Map();
     for (const ref of refs) {
-      const key = ref.post_id ? `post:${ref.post_id}` : `file:${ref.id}`;
+      const key = ref.thread_id ? `post:${ref.thread_id}` : `file:${ref.id}`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(ref);
     }
-    return [...groups.values()].map(group => {
-      group.sort(attachmentOrder);
-      const { post_id, create_at, user_id, message } = group[0];
-      const user = state.users[user_id];
-      const date = create_at ? new Date(create_at).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' }) : '';
-      return `<section class="library-message-group" data-library-post="${esc(post_id || '')}">
+    const ordered = [...groups.values()].map(group => {
+      group.sort(threadAttachmentOrder);
+      const first = group[0], root = first.post_id === first.thread_id ? first : roots.get(first.thread_id);
+      return { group, root, time: root?.create_at ?? first.create_at };
+    });
+    if (sort !== 'name') ordered.sort((a, b) => sort === 'oldest' ? a.time - b.time : b.time - a.time);
+    return ordered.map(({ group, root }) => {
+      const user = state.users[root?.user_id];
+      const date = root?.create_at ? new Date(root.create_at).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+      const message = root ? root.message : root === null ? '원문을 확인할 수 없습니다.' : '원문 확인 중…';
+      return `<section class="library-message-group" data-library-post="${esc(group[0].thread_id || '')}">
         <header class="library-message-heading">
           ${user ? `<strong>${esc(displayName(user))}</strong>` : ''}${date ? `<time>${esc(date)}</time>` : ''}<span>파일 ${group.length}개</span>
           ${message ? `<p class="library-message-text" title="${esc(message)}">${esc(message)}</p>` : ''}
@@ -237,17 +274,20 @@ const media = (() => {
     const grouped = !libraryScope && libraryView === 'messages';
     const layout = selectionMode || ['media', 'image', 'video'].includes(filter) ? 'media-grid' : 'file-list';
     content.className = `library-content ${grouped ? 'library-groups' : layout}`;
-    const cards = grouped ? messageGroups(refs, layout) : refs.map(ref => libraryCard(ref, true)).join('');
+    const cards = grouped ? messageGroups(refs, layout, lib.roots) : refs.map(ref => libraryCard(ref, true)).join('');
     content.innerHTML = cards || `<p class="empty">${lib.loading ? '대화에서 자료를 찾고 있어요…' : '해당하는 자료가 없어요.'}</p>`;
     bindThumbnails(content);content.scrollTop=top;if(focusId)content.querySelector('[data-select-file="'+focusId+'"],[data-library-file="'+focusId+'"]')?.focus({preventScroll:true});
     const toggle=id=>{if(selectedFiles.has(id))selectedFiles.delete(id);else if(selectedFiles.size<500)selectedFiles.add(id);else toast('한 번에 최대 500개까지 선택할 수 있습니다.');updateSelection();};
     const preview = id => {
       let scope = libraryScope;
+      let thread = false;
       if (grouped && kind(files.get(id)) === 'image') {
-        const post = lib.refs.get(id)?.post_id;
-        scope = post ? all.filter(ref => ref.post_id === post).sort(attachmentOrder).map(ref => ref.id) : [id];
+        const rootId = lib.refs.get(id)?.thread_id;
+        const group = rootId ? all.filter(ref => ref.thread_id === rootId).sort(threadAttachmentOrder) : [];
+        thread = group.some(ref => ref.post_id !== rootId);
+        scope = group.length ? group.map(ref => ref.id) : [id];
       }
-      return openViewer(id, activeChannel, scope);
+      return openViewer(id, activeChannel, scope, thread);
     };
     content.querySelectorAll('[data-library-file]').forEach(button=>button.onclick=()=>selectionMode?toggle(button.dataset.libraryFile):preview(button.dataset.libraryFile));
     content.querySelectorAll('[data-select-file]').forEach(input=>input.onchange=()=>toggle(input.dataset.selectFile));content.querySelectorAll('[data-library-preview]').forEach(button=>button.onclick=()=>preview(button.dataset.libraryPreview));updateSelection();
@@ -256,6 +296,7 @@ const media = (() => {
     $('#library-more').hidden = !!libraryScope||lib.complete;
     $('#library-more').disabled = lib.loading;
     $('#library-more').textContent = lib.loading ? '이전 자료 불러오는 중…' : lib.error ? '다시 시도' : '이전 자료 더 불러오기';
+    if (grouped) void loadGroupRoots(activeChannel, lib, refs);
   }
   function updateSelection(){if(!$('#library-dialog').open||!$('#library-selection-count'))return;$('#library-select-mode').textContent=selectionMode?'선택 끝내기':'파일 선택';for(const id of ['library-select-all','library-clear-selection','library-save-selected'])$('#'+id).hidden=!selectionMode;$('#library-selection-count').textContent=selectionMode?selectedFiles.size+'개 선택':'';$('#library-save-selected').textContent='선택 '+selectedFiles.size+'개 저장';$('#library-save-selected').disabled=batchBusy||!selectedFiles.size;$('#library-cancel-save').hidden=!batchBusy;
     for(const input of $('#library-content').querySelectorAll('[data-select-file]')){const checked=selectedFiles.has(input.dataset.selectFile);input.checked=checked;const card=input.closest('.library-card');card.classList.toggle('is-file-selected',checked);card.querySelector('[data-library-file]').setAttribute('aria-pressed',String(checked));}}
@@ -278,14 +319,15 @@ const media = (() => {
   function canLoadMore() {
     return !viewing.imageScope && !library(viewing.channel).complete;
   }
-  async function openViewer(id, channel, attachmentIds = null) {
+  async function openViewer(id, channel, attachmentIds = null, thread = false) {
     remember(state.posts, channel);
     try { await info(id); } catch (error) { toast(errorText(error)); return; }
     const file = files.get(id); if (!file) return;
     if(!library(channel).refs.has(id))library(channel).refs.set(id,{id,create_at:file.create_at||Date.now()});
     const type = kind(file), imageScope = type === 'image' && attachmentIds ? new Set(attachmentIds) : null;
     const category = !imageScope && matches(file, 'media') ? 'media' : type;
-    viewing = { id, channel, category, imageScope, loading: false };
+    const imageScopeLabel = imageScope ? (thread ? '이 스레드의 사진' : '이 메시지의 사진') + ' · ' : '';
+    viewing = { id, channel, category, imageScope, imageScopeLabel, loading: false };
     const dialog = $('#viewer-dialog');
     if (!dialog.open) dialog.showModal();
     dialog.onclose = () => { zoomCleanup(); stopPlayback(); viewing = null; viewerTicket++; dialog.innerHTML = ''; };
@@ -305,7 +347,7 @@ const media = (() => {
     zoomCleanup(); stopPlayback();
     const ticket = ++viewerTicket, file = files.get(viewing.id), type = kind(file), refs = sequence(), index = refs.findIndex(r => r.id === file.id);
     const ref = library(viewing.channel).refs.get(file.id), more = canLoadMore();
-    const count = `${viewing.imageScope ? '이 메시지의 사진 · ' : ''}${index + 1} / ${refs.length}${more ? '+' : ''}`;
+    const count = `${viewing.imageScopeLabel}${index + 1} / ${refs.length}${more ? '+' : ''}`;
     const dialog = $('#viewer-dialog');
     const hadFocus = dialog.contains(document.activeElement);
     let stage;
@@ -373,6 +415,12 @@ const media = (() => {
     $('#viewer-dialog').close(); $('#library-dialog').close();
     files = new Map(); pending = new Map(); libraries = new Map(); failedFiles = new Set(); viewing = null; activeChannel = null; libraryView = 'files';
   }
-  function forgetPost(id) { for (const lib of libraries.values()) for (const [file, ref] of lib.refs) if (ref.post_id === id) lib.refs.delete(file); renderLibrary(); }
+  function forgetPost(id) {
+    for (const lib of libraries.values()) {
+      if (lib.roots.has(id)) lib.roots.set(id, null);
+      for (const [file, ref] of lib.refs) if (ref.post_id === id) lib.refs.delete(file);
+    }
+    renderLibrary();
+  }
   return { attachments, hydrateChat, openLibrary, reset, forgetPost, download, openFile:id=>openViewer(id,state.selected) };
 })();
