@@ -178,7 +178,9 @@ class MattermostClient {
     return (await this.request(`/posts/${validId(id)}/patch`, { method: 'PUT', body: { message } })).data;
   }
   async deletePost(id) {
+    const epoch = this.mediaKey;
     const post = await this.post(id);
+    if (epoch !== this.mediaKey) throw new Error('계정이 변경되었습니다.');
     if (post.user_id !== this.me?.id) throw new Error('내 메시지만 삭제할 수 있습니다.');
     return (await this.request(`/posts/${validId(id)}`, { method: 'DELETE' })).data;
   }

@@ -303,6 +303,32 @@ const composer = (() => {
     });
     return entry.tail;
   }
+  async function uploadItems(channel, epoch, items, progress) {
+    for (const [index, item] of items.entries()) {
+      if (epoch !== state.generation) return false;
+      progress(`파일 업로드 ${index + 1}/${items.length} · ${item.name}`);
+      if (!item.id) item.id = (await api.uploadAttachment(channel, item.key)).id;
+    }
+    return epoch === state.generation;
+  }
+  function recordSentPost(channel, post, items, followLatest) {
+    incoming.noteOwn(post);
+    for (const item of items) if (item.key) api?.discardAttachment(item.key).catch(() => {});
+    if (state.selected === channel) {
+      if (!state.posts.some(item => item.id === post.id)) state.posts.push(post);
+      renderMessages(followLatest);
+    }
+    state.previews[channel] = post.message || `첨부 파일 ${items.length}개`;
+    const room = state.channels.find(item => item.id === channel); if (room) room.last_post_at = post.create_at;
+    state.channels.sort((a, b) => b.last_post_at - a.last_post_at); renderChannelList();
+  }
+  async function sendThreadPhotos(channel, epoch, rootId, items, progress) {
+    if (!await uploadItems(channel, epoch, items, progress)) return false;
+    const post = await api.send(channel, '', items.map(item => item.id), rootId);
+    if (epoch !== state.generation) return false;
+    recordSentPost(channel, post, items, false);
+    return true;
+  }
   async function deliver(channel, epoch, { message, items, reply, command, commandTeam }) {
     const rootId = reply?.rootId || '';
     try {
@@ -311,24 +337,11 @@ const composer = (() => {
         await api.executeCommand(channel, message, commandTeam, rootId);
         return;
       }
-      for (let index = 0; index < items.length; index++) {
-        if (epoch !== state.generation) return;
-        update(channel, `파일 업로드 ${index + 1}/${items.length} · ${items[index].name}`);
-        if (!items[index].id) { const result = await api.uploadAttachment(channel, items[index].key); items[index].id = result.id; }
-      }
-      if (epoch !== state.generation) return;
+      if (!await uploadItems(channel, epoch, items, label => update(channel, label))) return;
       const post = state.demo ? { id: crypto.randomUUID(), user_id: 'me', channel_id: channel, message, create_at: Date.now(), root_id: rootId } : await api.send(channel, message, items.map(item => item.id), rootId);
       if (epoch !== state.generation) return;
       if (state.demo) (state.demoPosts[channel] ||= []).push(post);
-      incoming.noteOwn(post);
-      for (const item of items) if (item.key) api.discardAttachment(item.key).catch(() => {});
-      if (state.selected === channel) {
-        if (!state.posts.some(item => item.id === post.id)) state.posts.push(post);
-        renderMessages(true);
-      }
-      state.previews[channel] = post.message || `첨부 파일 ${items.length}개`;
-      const room = state.channels.find(item => item.id === channel); if (room) room.last_post_at = post.create_at;
-      state.channels.sort((a, b) => b.last_post_at - a.last_post_at); renderChannelList();
+      recordSentPost(channel, post, items, true);
     } catch (error) {
       if (epoch !== state.generation) return;
       // Put the failed message back in front of whatever was typed since, with its files and reply.
@@ -378,5 +391,5 @@ const composer = (() => {
   }
   function reactionOptions() { return [...EmojiData, ...Object.values(custom).map(item => ({ name: item.name, emoji: `:${item.name}:`, image_url: item.image_url, category: 'custom', keywords: '서버 사용자' }))]; }
   function reactionEmoji(name) { const fallback = { thumbsup: '👍', thumbsdown: '👎', eyes: '👀' }; return Object.hasOwn(custom, name) ? `<img class="reaction-custom" src="${esc(custom[name].image_url)}" alt=":${esc(name)}:">` : esc(Object.hasOwn(aliases, name) ? aliases[name] : Object.hasOwn(fallback, name) ? fallback[name] : `:${name}:`); }
-  return { mount, send, format, reset, load, loadEmojiNames, queueGif, reactionOptions, reactionEmoji, recentOptions, rememberReaction, chooseGifFile: () => { $('#emoji-panel').hidden = true; choose({ gifOnly: true }); } };
+  return { mount, send, sendThreadPhotos, format, reset, load, loadEmojiNames, queueGif, reactionOptions, reactionEmoji, recentOptions, rememberReaction, chooseGifFile: () => { $('#emoji-panel').hidden = true; choose({ gifOnly: true }); } };
 })();

@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { imageExtensions } = require('../src/file-types.js');
 
 function registerComposer(client, handle, getWindow, giphy) {
   const staged = new Map();
@@ -12,13 +13,20 @@ function registerComposer(client, handle, getWindow, giphy) {
   handle('stageGif', async id => { current(); const epoch = client.mediaKey; const item = await giphy.download(id); if (epoch !== client.mediaKey) throw new Error('서버 연결이 변경되었습니다.'); return add(item); });
   handle('chooseAttachments', async options => {
     current(); const key = client.mediaKey;
-    const result = await dialog.showOpenDialog(getWindow(), { title: options?.gifOnly ? 'GIF 파일 선택' : '보낼 파일 선택', properties: ['openFile', 'multiSelections'], ...(options?.gifOnly ? { filters: [{ name: 'GIF', extensions: ['gif'] }] } : {}) });
+    const extensions = options?.gifOnly ? ['gif'] : options?.photosOnly ? imageExtensions : null;
+    const name = options?.gifOnly ? 'GIF' : '사진';
+    const result = await dialog.showOpenDialog(getWindow(), { title: extensions ? `${name} 파일 선택` : '보낼 파일 선택', properties: ['openFile', 'multiSelections'], ...(extensions ? { filters: [{ name, extensions }] } : {}) });
     if (key !== client.mediaKey) throw new Error('서버 연결이 변경되었습니다.');
     if (result.canceled) return [];
     if (result.filePaths.length > 10) throw new Error('한 메시지에 최대 10개 파일을 선택해 주세요.');
     const items = [];
-    for (const file of result.filePaths) { const stat = await fsp.stat(file); if (!stat.isFile()) continue; items.push(add({ path: file, name: path.basename(file), size: stat.size })); }
-    return items;
+    for (const file of result.filePaths) {
+      if (options?.photosOnly && !imageExtensions.includes(path.extname(file).slice(1).toLowerCase())) throw new Error('사진 파일만 선택해 주세요.');
+      const stat = await fsp.stat(file);
+      if (stat.isFile()) items.push({ path: file, name: path.basename(file), size: stat.size });
+    }
+    if (key !== client.mediaKey) throw new Error('서버 연결이 변경되었습니다.');
+    return items.map(add);
   });
   handle('stageAttachment', data => {
     current();
