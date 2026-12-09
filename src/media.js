@@ -2,6 +2,7 @@ const media = (() => {
   new ResizeObserver(()=>document.documentElement.style.setProperty('--saved-file-height',document.querySelector('#saved-file-notice').getBoundingClientRect().height+'px')).observe(document.querySelector('#saved-file-notice'));
   let files = new Map(), pending = new Map(), libraries = new Map(), failedFiles = new Set();
   let activeChannel = null, filter = 'media', query = '', sort = 'newest', viewing = null, viewerTicket = 0;
+  let libraryView = 'files';
   let animatedNodes=new Map(), zoomCleanup=()=>{}, selectionMode=false, selectedFiles=new Set(), libraryScope=null, visibleRefs=[], batchBusy=false, batchEpoch=0;
   function keepAnimation(image,key){const old=animatedNodes.get(key);if(old&&old.src===image.src&&old!==image){image.replaceWith(old);image=old;}animatedNodes.delete(key);animatedNodes.set(key,image);while(animatedNodes.size>80)animatedNodes.delete(animatedNodes.keys().next().value);}
   const animationKey=element=>(element.closest('[data-message-id]')?.dataset.messageId||'')+':'+(element.closest('[data-reply-reference]')?.dataset.replyReference||'');
@@ -16,8 +17,11 @@ const media = (() => {
   function remember(posts, channel) {
     const lib = library(channel);
     for (const post of posts) {
-      if (post.delete_at) continue;
-      for (const id of post.file_ids || []) lib.refs.set(id, { id, post_id: post.id, create_at: post.create_at, user_id: post.user_id });
+      if (post.delete_at || !post.file_ids?.length) continue;
+      const message = RichText.preview(post.message).slice(0, 160);
+      for (const [position, id] of post.file_ids.entries()) {
+        lib.refs.set(id, { id, post_id: post.id, create_at: post.create_at, user_id: post.user_id, position, message });
+      }
     }
   }
   function entries(channel = activeChannel) {
@@ -82,8 +86,10 @@ const media = (() => {
       const session = new URL(state.me.avatar_url).hostname;
       remote = [...urls].slice(0,5).map(address => { const encoded = btoa(address).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); return `<button type="button" class="inline-remote-gif" data-link="${esc(address)}" title="GIF 원본 열기"><img src="moyeo-media://${session}/giphy-url/${encoded}" alt="GIF" loading="lazy" decoding="async"></button>`; }).join('');
     }
-    if (!post.file_ids?.length && !remote) return '';
-    return `<div class="attachments">${(post.file_ids || []).map(id => `<div class="attachment-slot" data-attachment="${esc(id)}"><button class="attachment-loading" data-retry-file="${esc(id)}">첨부 파일 불러오기…</button></div>`).join('')}${remote}${post.file_ids?.length>1?`<div class="attachment-actions"><button type="button" data-download-files="${esc(post.file_ids.join(','))}">첨부 ${post.file_ids.length}개 전체 저장</button><button type="button" data-select-files="${esc(post.file_ids.join(','))}">골라 저장</button></div>`:''}</div>`;
+    const ids = post.file_ids || [];
+    if (!ids.length && !remote) return '';
+    const fileIds = esc(ids.join(','));
+    return `<div class="attachments" data-attachment-ids="${fileIds}">${ids.map(id => `<div class="attachment-slot" data-attachment="${esc(id)}"><button class="attachment-loading" data-retry-file="${esc(id)}">첨부 파일 불러오기…</button></div>`).join('')}${remote}${ids.length>1?`<div class="attachment-actions"><button type="button" data-download-files="${fileIds}">첨부 ${ids.length}개 전체 저장</button><button type="button" data-select-files="${fileIds}">골라 저장</button></div>`:''}</div>`;
   }
   function paintAttachments() {
     document.querySelectorAll('[data-attachment]').forEach(slot => {
@@ -96,7 +102,7 @@ const media = (() => {
       const type = kind(file), visual = ['image', 'video'].includes(type);
       if(slot.dataset.renderedMedia===file.url&&slot.querySelector('[data-open-file]'))return;
       slot.innerHTML = `<button class="attachment-card ${visual ? 'visual' : ''} ${type==='image'?'image-only':''} ${isGif(file) ? 'gif-only' : ''}" aria-label="${esc(file.name)} 열기" data-open-file="${esc(id)}">${visual ? `<span class="attachment-preview ${type==='image'?'image-preview':''}">${thumbnail(file)}</span>` : thumbnail(file)}${type==='image' ? '' : `<span class="attachment-copy"><strong>${esc(file.name)}</strong><small>${esc(FileTypes.labels[type])} · ${size(file.size)}</small></span>`}</button>`;
-      slot.firstElementChild.onclick = () => openViewer(id, state.selected);
+      slot.firstElementChild.onclick = () => openViewer(id, state.selected, slot.closest('.attachments').dataset.attachmentIds.split(','));
       slot.dataset.renderedMedia=file.url;if(isGif(file))keepAnimation(slot.querySelector('img'),animationKey(slot)+':'+id);
       bindThumbnails(slot);
     });
@@ -152,6 +158,39 @@ const media = (() => {
   function matches(file, category) {
     return category === 'all' || (category === 'media' ? ['image', 'video'].includes(kind(file)) : kind(file) === category);
   }
+  const attachmentOrder = (a, b) => (a.position ?? 0) - (b.position ?? 0);
+  function libraryCard(ref, showDate) {
+    const file = files.get(ref.id), type = kind(file), selected = selectedFiles.has(file.id);
+    const visual = ['image', 'video'].includes(type);
+    const details = `${FileTypes.labels[type]} · ${size(file.size)}${showDate ? ' · ' + new Date(ref.create_at).toLocaleDateString('ko-KR') : ''}`;
+    return `<div class="library-card ${selected ? 'is-file-selected' : ''}">
+      <button type="button" class="library-item ${visual ? 'visual' : ''}" data-library-file="${esc(file.id)}" aria-label="${esc(file.name)} ${selectionMode ? '선택' : '열기'}" ${selectionMode ? `aria-pressed="${selected}"` : ''}>
+        <span class="library-thumb">${thumbnail(file)}</span><span class="library-item-copy"><strong>${esc(file.name)}</strong><small>${esc(details)}</small></span>
+      </button>
+      ${selectionMode ? `<label class="library-file-check"><input type="checkbox" data-select-file="${esc(file.id)}" aria-label="${esc(file.name)} 선택" ${selected ? 'checked' : ''}>선택</label><button type="button" class="library-preview" data-library-preview="${esc(file.id)}" aria-label="${esc(file.name)} 미리보기">미리보기</button>` : ''}
+    </div>`;
+  }
+  function messageGroups(refs, layout) {
+    const groups = new Map();
+    for (const ref of refs) {
+      const key = ref.post_id ? `post:${ref.post_id}` : `file:${ref.id}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(ref);
+    }
+    return [...groups.values()].map(group => {
+      group.sort(attachmentOrder);
+      const { post_id, create_at, user_id, message } = group[0];
+      const user = state.users[user_id];
+      const date = create_at ? new Date(create_at).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+      return `<section class="library-message-group" data-library-post="${esc(post_id || '')}">
+        <header class="library-message-heading">
+          ${user ? `<strong>${esc(displayName(user))}</strong>` : ''}${date ? `<time>${esc(date)}</time>` : ''}<span>파일 ${group.length}개</span>
+          ${message ? `<p class="library-message-text" title="${esc(message)}">${esc(message)}</p>` : ''}
+        </header>
+        <div class="${layout}">${group.map(ref => libraryCard(ref, false)).join('')}</div>
+      </section>`;
+    }).join('');
+  }
   function openLibrary(ids=null) {
     libraryScope=Array.isArray(ids)?new Set(ids):null;selectionMode=!!libraryScope;selectedFiles=new Set();visibleRefs=[];
     activeChannel = state.selected; filter = libraryScope?'all':'media'; query = ''; sort = 'newest';
@@ -159,10 +198,19 @@ const media = (() => {
     remember(state.posts, activeChannel);
     if (state.demo) library(activeChannel).complete = true;
     const dialog = $('#library-dialog');
-    dialog.innerHTML = `<div class="dialog-head"><div><p class="eyebrow">SHARED IN THIS CHAT</p><h2 id="library-title">사진 · 동영상 · 파일</h2></div><button class="icon-btn" id="library-close" aria-label="모아보기 닫기">${icon('close')}</button></div><p class="dialog-intro">${libraryScope?`이 메시지에 첨부된 ${libraryScope.size}개 파일`:esc(channelName(state.channels.find(c => c.id === activeChannel)))+'에서 주고받은 자료'}</p><div id="library-tabs" class="library-tabs" role="group" aria-label="파일 종류"></div><div class="library-tools"><input id="file-search" placeholder="파일 이름 검색" aria-label="파일 이름 검색"><select id="file-sort" aria-label="파일 정렬"><option value="newest">최신순</option><option value="oldest">오래된순</option><option value="name">이름순</option></select></div><div class="library-selection-tools"><button type="button" class="secondary" id="library-select-mode">파일 선택</button><button type="button" class="text-btn" id="library-select-all" hidden>현재 목록 전체 선택</button><button type="button" class="text-btn" id="library-clear-selection" hidden>선택 해제</button><span id="library-selection-count" role="status"></span><button type="button" class="primary" id="library-save-selected" hidden>선택 파일 저장</button><button type="button" class="secondary" id="library-cancel-save" hidden>저장 취소</button></div><p id="library-batch-status" class="library-batch-status" role="status"></p><div id="library-content" class="library-content"></div><footer class="library-footer"><span id="library-status" role="status"></span><button class="secondary" id="library-more">이전 자료 더 불러오기</button></footer>`;
+    dialog.innerHTML = `<div class="dialog-head"><div><p class="eyebrow">SHARED IN THIS CHAT</p><h2 id="library-title">사진 · 동영상 · 파일</h2></div><button class="icon-btn" id="library-close" aria-label="모아보기 닫기">${icon('close')}</button></div><p class="dialog-intro">${libraryScope?`이 메시지에 첨부된 ${libraryScope.size}개 파일`:esc(channelName(state.channels.find(c => c.id === activeChannel)))+'에서 주고받은 자료'}</p><div id="library-tabs" class="library-tabs" role="group" aria-label="파일 종류"></div><div class="library-tools"><input id="file-search" placeholder="파일 이름 검색" aria-label="파일 이름 검색">${libraryScope ? '' : '<select id="library-view" aria-label="보기 방식"><option value="files">파일별</option><option value="messages">메시지별</option></select>'}<select id="file-sort" aria-label="파일 정렬"><option value="newest">최신순</option><option value="oldest">오래된순</option><option value="name">이름순</option></select></div><div class="library-selection-tools"><button type="button" class="secondary" id="library-select-mode">파일 선택</button><button type="button" class="text-btn" id="library-select-all" hidden>현재 목록 전체 선택</button><button type="button" class="text-btn" id="library-clear-selection" hidden>선택 해제</button><span id="library-selection-count" role="status"></span><button type="button" class="primary" id="library-save-selected" hidden>선택 파일 저장</button><button type="button" class="secondary" id="library-cancel-save" hidden>저장 취소</button></div><p id="library-batch-status" class="library-batch-status" role="status"></p><div id="library-content" class="library-content"></div><footer class="library-footer"><span id="library-status" role="status"></span><button class="secondary" id="library-more">이전 자료 더 불러오기</button></footer>`;
     $('#library-close').onclick = () => dialog.close();
     $('#file-search').oninput = event => { query = event.target.value; renderLibrary(); };
     $('#file-sort').onchange = event => { sort = event.target.value; renderLibrary(); };
+    const view = $('#library-view');
+    if (view) {
+      view.value = libraryView;
+      view.onchange = () => {
+        libraryView = view.value;
+        $('#library-content').scrollTop = 0;
+        renderLibrary();
+      };
+    }
     $('#library-more').onclick = () => scan(activeChannel);
     $('#library-select-mode').onclick=()=>{selectionMode=!selectionMode;if(!selectionMode)selectedFiles.clear();renderLibrary();};
     $('#library-select-all').onclick=()=>{for(const ref of visibleRefs)if(selectedFiles.size<500)selectedFiles.add(ref.id);updateSelection();if(visibleRefs.length>500)toast('한 번에 최대 500개까지 선택할 수 있습니다.');};
@@ -186,12 +234,23 @@ const media = (() => {
     if (sort === 'oldest') refs.reverse();
     if (sort === 'name') refs.sort((a, b) => files.get(a.id).name.localeCompare(files.get(b.id).name, 'ko'));
     visibleRefs=refs;const content=$('#library-content'),top=content.scrollTop,focused=content.querySelector(':focus'),focusId=focused?.dataset.selectFile||focused?.dataset.libraryFile;
-    content.className='library-content '+(selectionMode||['media','image','video'].includes(filter)?'media-grid':'file-list');
-    content.innerHTML=refs.map(ref=>{const file=files.get(ref.id),type=kind(file),visual=['image','video'].includes(type),selected=selectedFiles.has(file.id);return `<div class="library-card ${selected?'is-file-selected':''}"><button type="button" class="library-item ${visual?'visual':''}" data-library-file="${esc(file.id)}" aria-label="${esc(file.name)} ${selectionMode?'선택':'열기'}" ${selectionMode?'aria-pressed="'+selected+'"':''}><span class="library-thumb">${thumbnail(file,true)}</span><span class="library-item-copy"><strong>${esc(file.name)}</strong><small>${esc(FileTypes.labels[type])} · ${size(file.size)} · ${new Date(ref.create_at).toLocaleDateString('ko-KR')}</small></span></button>${selectionMode?`<label class="library-file-check"><input type="checkbox" data-select-file="${esc(file.id)}" aria-label="${esc(file.name)} 선택" ${selected?'checked':''}>선택</label><button type="button" class="library-preview" data-library-preview="${esc(file.id)}" aria-label="${esc(file.name)} 미리보기">미리보기</button>`:''}</div>`;}).join('')||`<p class="empty">${lib.loading?'대화에서 자료를 찾고 있어요…':'해당하는 자료가 없어요.'}</p>`;
+    const grouped = !libraryScope && libraryView === 'messages';
+    const layout = selectionMode || ['media', 'image', 'video'].includes(filter) ? 'media-grid' : 'file-list';
+    content.className = `library-content ${grouped ? 'library-groups' : layout}`;
+    const cards = grouped ? messageGroups(refs, layout) : refs.map(ref => libraryCard(ref, true)).join('');
+    content.innerHTML = cards || `<p class="empty">${lib.loading ? '대화에서 자료를 찾고 있어요…' : '해당하는 자료가 없어요.'}</p>`;
     bindThumbnails(content);content.scrollTop=top;if(focusId)content.querySelector('[data-select-file="'+focusId+'"],[data-library-file="'+focusId+'"]')?.focus({preventScroll:true});
     const toggle=id=>{if(selectedFiles.has(id))selectedFiles.delete(id);else if(selectedFiles.size<500)selectedFiles.add(id);else toast('한 번에 최대 500개까지 선택할 수 있습니다.');updateSelection();};
-    content.querySelectorAll('[data-library-file]').forEach(button=>button.onclick=()=>selectionMode?toggle(button.dataset.libraryFile):openViewer(button.dataset.libraryFile,activeChannel));
-    content.querySelectorAll('[data-select-file]').forEach(input=>input.onchange=()=>toggle(input.dataset.selectFile));content.querySelectorAll('[data-library-preview]').forEach(button=>button.onclick=()=>openViewer(button.dataset.libraryPreview,activeChannel));updateSelection();
+    const preview = id => {
+      let scope = libraryScope;
+      if (grouped && kind(files.get(id)) === 'image') {
+        const post = lib.refs.get(id)?.post_id;
+        scope = post ? all.filter(ref => ref.post_id === post).sort(attachmentOrder).map(ref => ref.id) : [id];
+      }
+      return openViewer(id, activeChannel, scope);
+    };
+    content.querySelectorAll('[data-library-file]').forEach(button=>button.onclick=()=>selectionMode?toggle(button.dataset.libraryFile):preview(button.dataset.libraryFile));
+    content.querySelectorAll('[data-select-file]').forEach(input=>input.onchange=()=>toggle(input.dataset.selectFile));content.querySelectorAll('[data-library-preview]').forEach(button=>button.onclick=()=>preview(button.dataset.libraryPreview));updateSelection();
     const unavailable = all.filter(ref => failedFiles.has(ref.id)).length, checking = all.filter(ref => !files.has(ref.id) && !failedFiles.has(ref.id)).length;
     $('#library-status').textContent = lib.error || `${all.length}개 자료${unavailable ? ` · ${unavailable}개 정보 조회 실패` : ''}${checking ? ` · ${checking}개 정보 확인 중` : ''} · ${lib.complete ? '전체 대화 확인 완료' : `${lib.checked}개 메시지 확인${lib.loading ? ' 중…' : ''}`}`;
     $('#library-more').hidden = !!libraryScope||lib.complete;
@@ -212,14 +271,21 @@ const media = (() => {
   window.messenger?.onBatchDownload(batchProgress);
   function sequence() {
     if (!viewing) return [];
-    return entries(viewing.channel).filter(ref => files.has(ref.id) && matches(files.get(ref.id), viewing.category));
+    const { channel, imageScope, category } = viewing;
+    const refs = imageScope ? Array.from(imageScope, id => library(channel).refs.get(id)) : entries(channel);
+    return refs.filter(ref => ref && files.has(ref.id) && matches(files.get(ref.id), category));
   }
-  async function openViewer(id, channel) {
+  function canLoadMore() {
+    return !viewing.imageScope && !library(viewing.channel).complete;
+  }
+  async function openViewer(id, channel, attachmentIds = null) {
     remember(state.posts, channel);
     try { await info(id); } catch (error) { toast(errorText(error)); return; }
     const file = files.get(id); if (!file) return;
     if(!library(channel).refs.has(id))library(channel).refs.set(id,{id,create_at:file.create_at||Date.now()});
-    viewing = { id, channel, category: ['image', 'video'].includes(kind(file)) ? 'media' : kind(file), loading: false };
+    const type = kind(file), imageScope = type === 'image' && attachmentIds ? new Set(attachmentIds) : null;
+    const category = !imageScope && matches(file, 'media') ? 'media' : type;
+    viewing = { id, channel, category, imageScope, loading: false };
     const dialog = $('#viewer-dialog');
     if (!dialog.open) dialog.showModal();
     dialog.onclose = () => { zoomCleanup(); stopPlayback(); viewing = null; viewerTicket++; dialog.innerHTML = ''; };
@@ -238,8 +304,10 @@ const media = (() => {
     if (!viewing || !$('#viewer-dialog').open) return;
     zoomCleanup(); stopPlayback();
     const ticket = ++viewerTicket, file = files.get(viewing.id), type = kind(file), refs = sequence(), index = refs.findIndex(r => r.id === file.id);
-    const lib = library(viewing.channel), ref = lib.refs.get(file.id);
+    const ref = library(viewing.channel).refs.get(file.id), more = canLoadMore();
+    const count = `${viewing.imageScope ? '이 메시지의 사진 · ' : ''}${index + 1} / ${refs.length}${more ? '+' : ''}`;
     const dialog = $('#viewer-dialog');
+    const hadFocus = dialog.contains(document.activeElement);
     let stage;
     if (type === 'image') stage = `<img class="viewer-image" src="${esc(file.url)}" alt="${esc(file.name)}">`;
     else if (type === 'video') stage = `<video class="viewer-video" src="${esc(file.url)}" controls preload="metadata" playsinline></video>`;
@@ -247,7 +315,7 @@ const media = (() => {
     else if (FileTypes.previewType(file) && FileTypes.previewType(file)!=='text') stage = '<div id="document-preview-host" class="document-preview-host"></div>';
     else if (FileTypes.isText(file) && file.size <= 1048576) stage = '<pre id="text-preview" class="text-preview">텍스트를 불러오는 중…</pre>';
     else stage = `<div class="document-preview">${thumbnail(file)}<h3>${esc(file.name)}</h3><p>${esc(FileTypes.labels[type])} · ${size(file.size)}</p><p>이 형식은 저장 후 연결된 앱에서 열어보세요.</p><button class="primary" id="stage-download">파일 저장</button></div>`;
-    dialog.innerHTML = `<header class="viewer-header"><div><h2 id="viewer-title">${esc(file.name)}</h2><p>${esc(FileTypes.labels[type])} · ${size(file.size)} · ${new Date(ref.create_at).toLocaleString('ko-KR')}</p></div><button class="secondary" id="viewer-download">저장</button>${FileTypes.canOpen(file)?'<button class="secondary" id="viewer-save-open">저장 후 열기</button>':''}${type === 'image' ? '<button class="secondary" id="viewer-copy" title="이미지를 클립보드에 복사 (Ctrl+C / ⌘C)">이미지 복사</button>' : ''}<button class="icon-btn" id="viewer-close" aria-label="미리보기 닫기" title="미리보기 닫기 (Esc)">${icon('close')}</button></header>${type === 'image' ? ImageZoom.controls() : ''}<div class="viewer-body"><button class="viewer-arrow" id="viewer-prev" aria-label="이전 미디어" ${index <= 0 ? 'disabled' : ''}>‹</button><div class="viewer-stage" id="viewer-stage">${stage}</div><button class="viewer-arrow" id="viewer-next" aria-label="다음 미디어" ${index === refs.length - 1 && lib.complete ? 'disabled' : ''}>›</button></div><p class="viewer-status" id="viewer-status" role="status"></p><footer class="viewer-footer"><div class="viewer-strip">${refs.filter(r => ['image', 'video'].includes(kind(files.get(r.id)))).map(r => `<button class="strip-item ${r.id === file.id ? 'active' : ''}" data-strip="${esc(r.id)}" aria-label="${esc(files.get(r.id).name)} 보기">${thumbnail(files.get(r.id))}</button>`).join('')}</div><span class="viewer-count">${index + 1} / ${refs.length}${lib.complete ? '' : '+'} · ← → 이동</span></footer>`;
+    dialog.innerHTML = `<header class="viewer-header"><div><h2 id="viewer-title">${esc(file.name)}</h2><p>${esc(FileTypes.labels[type])} · ${size(file.size)} · ${new Date(ref.create_at).toLocaleString('ko-KR')}</p></div><button class="secondary" id="viewer-download">저장</button>${FileTypes.canOpen(file)?'<button class="secondary" id="viewer-save-open">저장 후 열기</button>':''}${type === 'image' ? '<button class="secondary" id="viewer-copy" title="이미지를 클립보드에 복사 (Ctrl+C / ⌘C)">이미지 복사</button>' : ''}<button class="icon-btn" id="viewer-close" aria-label="미리보기 닫기" title="미리보기 닫기 (Esc)">${icon('close')}</button></header>${type === 'image' ? ImageZoom.controls() : ''}<div class="viewer-body"><button class="viewer-arrow" id="viewer-prev" aria-label="이전 미디어" ${index <= 0 ? 'disabled' : ''}>‹</button><div class="viewer-stage" id="viewer-stage">${stage}</div><button class="viewer-arrow" id="viewer-next" aria-label="다음 미디어" ${index === refs.length - 1 && !more ? 'disabled' : ''}>›</button></div><p class="viewer-status" id="viewer-status" role="status"></p><footer class="viewer-footer"><div class="viewer-strip">${refs.filter(r => ['image', 'video'].includes(kind(files.get(r.id)))).map(r => `<button class="strip-item ${r.id === file.id ? 'active' : ''}" data-strip="${esc(r.id)}" aria-label="${esc(files.get(r.id).name)} 보기">${thumbnail(files.get(r.id))}</button>`).join('')}</div><span class="viewer-count">${count}${refs.length > 1 || more ? ' · ← → 이동' : ''}</span></footer>`;
     $('#viewer-close').onclick = () => dialog.close();
     $('#viewer-download').onclick = () => download(file.id);
     if ($('#viewer-copy')) $('#viewer-copy').onclick = async event => {
@@ -268,11 +336,12 @@ const media = (() => {
     if($('#document-preview-host'))documentPreview.mount(file,$('#document-preview-host'),()=>ticket===viewerTicket);
     if ($('#text-preview')) api.fileText(file.id).then(text => { if (ticket === viewerTicket && $('#text-preview')) $('#text-preview').textContent = text; }).catch(error => { if (ticket === viewerTicket && $('#text-preview')) $('#text-preview').textContent = errorText(error); });
     $('.strip-item.active', dialog)?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    if (hadFocus && !dialog.contains(document.activeElement)) dialog.focus({ preventScroll: true });
   }
   async function move(direction) {
     if (!viewing || viewing.loading) return;
     let refs = sequence(), index = refs.findIndex(ref => ref.id === viewing.id), target = index + direction;
-    if (target >= refs.length && !library(viewing.channel).complete) {
+    if (target >= refs.length && canLoadMore()) {
       const current = viewing, originalId = current.id; current.loading = true;
       do {
         $('#viewer-status').textContent = `이전 대화에서 다음 자료를 찾고 있습니다… (${library(current.channel).checked}개 메시지 확인)`;
@@ -302,7 +371,7 @@ const media = (() => {
   function reset() {
     batchBusy=false;batchEpoch=0;selectedFiles.clear();selectionMode=false;libraryScope=null;delete $('#saved-file-notice').dataset.batchJob;animatedNodes.clear();documentPreview.stop();$('#saved-file-notice').hidden=true;$('#saved-file-notice').innerHTML='';
     $('#viewer-dialog').close(); $('#library-dialog').close();
-    files = new Map(); pending = new Map(); libraries = new Map(); failedFiles = new Set(); viewing = null; activeChannel = null;
+    files = new Map(); pending = new Map(); libraries = new Map(); failedFiles = new Set(); viewing = null; activeChannel = null; libraryView = 'files';
   }
   function forgetPost(id) { for (const lib of libraries.values()) for (const [file, ref] of lib.refs) if (ref.post_id === id) lib.refs.delete(file); renderLibrary(); }
   return { attachments, hydrateChat, openLibrary, reset, forgetPost, download, openFile:id=>openViewer(id,state.selected) };
