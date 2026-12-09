@@ -3,6 +3,7 @@ const media = (() => {
   let files = new Map(), pending = new Map(), libraries = new Map(), failedFiles = new Set();
   let activeChannel = null, filter = 'media', query = '', sort = 'newest', viewing = null, viewerTicket = 0;
   let libraryView = 'files';
+  const openLibraryGroups = new Set();
   let animatedNodes=new Map(), zoomCleanup=()=>{}, selectionMode=false, selectedFiles=new Set(), libraryScope=null, visibleRefs=[], batchBusy=false, batchEpoch=0;
   function keepAnimation(image,key){const old=animatedNodes.get(key);if(old&&old.src===image.src&&old!==image){image.replaceWith(old);image=old;}animatedNodes.delete(key);animatedNodes.set(key,image);while(animatedNodes.size>80)animatedNodes.delete(animatedNodes.keys().next().value);}
   const animationKey=element=>(element.closest('[data-message-id]')?.dataset.messageId||'')+':'+(element.closest('[data-reply-reference]')?.dataset.replyReference||'');
@@ -209,33 +210,56 @@ const media = (() => {
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(ref);
     }
-    const ordered = [...groups.values()].map(group => {
+    const ordered = [...groups].map(([key, group]) => {
       group.sort(threadAttachmentOrder);
       const first = group[0], root = first.post_id === first.thread_id ? first : roots.get(first.thread_id);
-      return { group, root, time: root?.create_at ?? first.create_at };
+      return { key, group, root, time: root?.create_at ?? first.create_at };
     });
     if (sort !== 'name') ordered.sort((a, b) => sort === 'oldest' ? a.time - b.time : b.time - a.time);
-    return ordered.map(({ group, root }) => {
+    return ordered.map(({ key, group, root }) => {
       const user = state.users[root?.user_id];
       const date = root?.create_at ? new Date(root.create_at).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' }) : '';
       const message = root ? root.message : root === null ? '원문을 확인할 수 없습니다.' : '원문 확인 중…';
-      return `<section class="library-message-group" data-library-post="${esc(group[0].thread_id || '')}">
-        <header class="library-message-heading">
+      return `<details class="library-message-group" data-library-group="${esc(key)}" data-library-post="${esc(group[0].thread_id || '')}" ${openLibraryGroups.has(key) ? 'open' : ''}>
+        <summary class="library-message-summary"><span class="library-message-heading">
+          ${message ? `<span class="library-message-text" title="${esc(message)}">${esc(message)}</span>` : ''}
           ${user ? `<strong>${esc(displayName(user))}</strong>` : ''}${date ? `<time>${esc(date)}</time>` : ''}<span>파일 ${group.length}개</span>
-          ${message ? `<p class="library-message-text" title="${esc(message)}">${esc(message)}</p>` : ''}
-        </header>
+        </span></summary>
         <div class="${layout}">${group.map(ref => libraryCard(ref, false)).join('')}</div>
-      </section>`;
+      </details>`;
     }).join('');
   }
   function openLibrary(ids=null) {
     libraryScope=Array.isArray(ids)?new Set(ids):null;selectionMode=!!libraryScope;selectedFiles=new Set();visibleRefs=[];
+    openLibraryGroups.clear();
     activeChannel = state.selected; filter = libraryScope?'all':'media'; query = ''; sort = 'newest';
     if(libraryScope)for(const id of libraryScope)if(!library(activeChannel).refs.has(id))library(activeChannel).refs.set(id,{id,create_at:files.get(id)?.create_at||0});
     remember(state.posts, activeChannel);
     if (state.demo) library(activeChannel).complete = true;
     const dialog = $('#library-dialog');
-    dialog.innerHTML = `<div class="dialog-head"><div><p class="eyebrow">SHARED IN THIS CHAT</p><h2 id="library-title">사진 · 동영상 · 파일</h2></div><button class="icon-btn" id="library-close" aria-label="모아보기 닫기">${icon('close')}</button></div><p class="dialog-intro">${libraryScope?`이 메시지에 첨부된 ${libraryScope.size}개 파일`:esc(channelName(state.channels.find(c => c.id === activeChannel)))+'에서 주고받은 자료'}</p><div id="library-tabs" class="library-tabs" role="group" aria-label="파일 종류"></div><div class="library-tools"><input id="file-search" placeholder="파일 이름 검색" aria-label="파일 이름 검색">${libraryScope ? '' : '<select id="library-view" aria-label="보기 방식"><option value="files">파일별</option><option value="messages">메시지별</option></select>'}<select id="file-sort" aria-label="파일 정렬"><option value="newest">최신순</option><option value="oldest">오래된순</option><option value="name">이름순</option></select></div><div class="library-selection-tools"><button type="button" class="secondary" id="library-select-mode">파일 선택</button><button type="button" class="text-btn" id="library-select-all" hidden>현재 목록 전체 선택</button><button type="button" class="text-btn" id="library-clear-selection" hidden>선택 해제</button><span id="library-selection-count" role="status"></span><button type="button" class="primary" id="library-save-selected" hidden>선택 파일 저장</button><button type="button" class="secondary" id="library-cancel-save" hidden>저장 취소</button></div><p id="library-batch-status" class="library-batch-status" role="status"></p><div id="library-content" class="library-content"></div><footer class="library-footer"><span id="library-status" role="status"></span><button class="secondary" id="library-more">이전 자료 더 불러오기</button></footer>`;
+    const context = libraryScope ? `이 메시지에 첨부된 ${libraryScope.size}개 파일` : channelName(state.channels.find(c => c.id === activeChannel));
+    dialog.innerHTML = `
+      <div class="dialog-head">
+        <div class="library-heading"><h2 id="library-title">사진 · 동영상 · 파일</h2><p class="dialog-intro" title="${esc(context)}">${esc(context)}</p></div>
+        <button class="icon-btn" id="library-close" aria-label="모아보기 닫기">${icon('close')}</button>
+      </div>
+      <div id="library-tabs" class="library-tabs" role="group" aria-label="파일 종류"></div>
+      <div class="library-tools">
+        <input id="file-search" placeholder="파일 이름 검색" aria-label="파일 이름 검색">
+        ${libraryScope ? '' : '<select id="library-view" aria-label="보기 방식"><option value="files">파일별</option><option value="messages">메시지별</option></select>'}
+        <select id="file-sort" aria-label="파일 정렬"><option value="newest">최신순</option><option value="oldest">오래된순</option><option value="name">이름순</option></select>
+        <button type="button" class="secondary" id="library-select-mode">파일 선택</button>
+      </div>
+      <div id="library-selection-tools" class="library-selection-tools" hidden>
+        <button type="button" class="text-btn" id="library-select-all" hidden>현재 목록 전체 선택</button>
+        <button type="button" class="text-btn" id="library-clear-selection" hidden>선택 해제</button>
+        <span id="library-selection-count" role="status"></span>
+        <button type="button" class="primary" id="library-save-selected" hidden>선택 파일 저장</button>
+        <button type="button" class="secondary" id="library-cancel-save" hidden>저장 취소</button>
+      </div>
+      <p id="library-batch-status" class="library-batch-status" role="status"></p>
+      <div id="library-content" class="library-content"></div>
+      <footer class="library-footer"><span id="library-status" role="status"></span><button class="secondary" id="library-more">이전 자료 더 불러오기</button></footer>`;
     $('#library-close').onclick = () => dialog.close();
     $('#file-search').oninput = event => { query = event.target.value; renderLibrary(); };
     $('#file-sort').onchange = event => { sort = event.target.value; renderLibrary(); };
@@ -270,13 +294,27 @@ const media = (() => {
     });
     if (sort === 'oldest') refs.reverse();
     if (sort === 'name') refs.sort((a, b) => files.get(a.id).name.localeCompare(files.get(b.id).name, 'ko'));
-    visibleRefs=refs;const content=$('#library-content'),top=content.scrollTop,focused=content.querySelector(':focus'),focusId=focused?.dataset.selectFile||focused?.dataset.libraryFile;
+    visibleRefs = refs;
+    const content = $('#library-content'), top = content.scrollTop, focused = content.querySelector(':focus');
+    const focusId = focused?.dataset.selectFile || focused?.dataset.libraryFile || focused?.dataset.libraryPreview;
+    const focusGroup = focused?.matches('summary') ? focused.parentElement.dataset.libraryGroup : null;
+    for (const details of content.querySelectorAll('[data-library-group]')) {
+      const key = details.dataset.libraryGroup;
+      if (details.open) openLibraryGroups.add(key);
+      else openLibraryGroups.delete(key);
+    }
     const grouped = !libraryScope && libraryView === 'messages';
     const layout = selectionMode || ['media', 'image', 'video'].includes(filter) ? 'media-grid' : 'file-list';
     content.className = `library-content ${grouped ? 'library-groups' : layout}`;
     const cards = grouped ? messageGroups(refs, layout, lib.roots) : refs.map(ref => libraryCard(ref, true)).join('');
     content.innerHTML = cards || `<p class="empty">${lib.loading ? '대화에서 자료를 찾고 있어요…' : '해당하는 자료가 없어요.'}</p>`;
-    bindThumbnails(content);content.scrollTop=top;if(focusId)content.querySelector('[data-select-file="'+focusId+'"],[data-library-file="'+focusId+'"]')?.focus({preventScroll:true});
+    bindThumbnails(content);
+    content.scrollTop = top;
+    if (focusGroup) content.querySelector(`[data-library-group="${CSS.escape(focusGroup)}"] > summary`)?.focus({ preventScroll: true });
+    else if (focusId) {
+      const id = CSS.escape(focusId);
+      content.querySelector(`[data-select-file="${id}"],[data-library-file="${id}"],[data-library-preview="${id}"]`)?.focus({ preventScroll: true });
+    }
     const toggle=id=>{if(selectedFiles.has(id))selectedFiles.delete(id);else if(selectedFiles.size<500)selectedFiles.add(id);else toast('한 번에 최대 500개까지 선택할 수 있습니다.');updateSelection();};
     const preview = id => {
       let scope = libraryScope;
@@ -298,7 +336,7 @@ const media = (() => {
     $('#library-more').textContent = lib.loading ? '이전 자료 불러오는 중…' : lib.error ? '다시 시도' : '이전 자료 더 불러오기';
     if (grouped) void loadGroupRoots(activeChannel, lib, refs);
   }
-  function updateSelection(){if(!$('#library-dialog').open||!$('#library-selection-count'))return;$('#library-select-mode').textContent=selectionMode?'선택 끝내기':'파일 선택';for(const id of ['library-select-all','library-clear-selection','library-save-selected'])$('#'+id).hidden=!selectionMode;$('#library-selection-count').textContent=selectionMode?selectedFiles.size+'개 선택':'';$('#library-save-selected').textContent='선택 '+selectedFiles.size+'개 저장';$('#library-save-selected').disabled=batchBusy||!selectedFiles.size;$('#library-cancel-save').hidden=!batchBusy;
+  function updateSelection(){if(!$('#library-dialog').open||!$('#library-selection-count'))return;$('#library-select-mode').textContent=selectionMode?'선택 끝내기':'파일 선택';$('#library-selection-tools').hidden=!selectionMode&&!batchBusy;for(const id of ['library-select-all','library-clear-selection','library-save-selected'])$('#'+id).hidden=!selectionMode;$('#library-selection-count').textContent=selectionMode?selectedFiles.size+'개 선택':'';$('#library-save-selected').textContent='선택 '+selectedFiles.size+'개 저장';$('#library-save-selected').disabled=batchBusy||!selectedFiles.size;$('#library-cancel-save').hidden=!batchBusy;
     for(const input of $('#library-content').querySelectorAll('[data-select-file]')){const checked=selectedFiles.has(input.dataset.selectFile);input.checked=checked;const card=input.closest('.library-card');card.classList.toggle('is-file-selected',checked);card.querySelector('[data-library-file]').setAttribute('aria-pressed',String(checked));}}
   function batchProgress(value){if(!batchBusy||batchEpoch!==state.generation)return;const label=value.completed+'/'+value.total+'개 처리'+(value.failed?' · '+value.failed+'개 실패':'')+' · '+(value.name||'저장할 폴더를 선택해 주세요.');if($('#library-batch-status'))$('#library-batch-status').textContent=label;const notice=$('#saved-file-notice');if(notice.dataset.batchJob==='1'){notice.innerHTML='<div><strong>파일 저장 중 · '+value.completed+' / '+value.total+'</strong><small>'+esc(value.name||'저장할 폴더를 선택해 주세요.')+'</small></div><button type="button" class="secondary" id="batch-notice-cancel">저장 취소</button>';notice.hidden=false;$('#batch-notice-cancel').onclick=()=>cancelBatch();}}
   async function cancelBatch(){if(!batchBusy)return;await api.cancelDownloadFiles().catch(()=>{});if($('#library-batch-status'))$('#library-batch-status').textContent='저장을 취소하고 있습니다…';}

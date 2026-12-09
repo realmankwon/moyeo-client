@@ -79,12 +79,21 @@ const olderPostId=i=>String(1000+i).padStart(26,'0'),tocRoot='9'.repeat(26),miss
   await expect(groups).toHaveCount(0);
   await libraryView.selectOption('messages');
   await expect(groups).toHaveCount(206);
+  await expect(page.locator('.library-message-group[open]')).toHaveCount(0);
   const tocGroup=page.locator(`[data-library-post="${tocRoot}"]`);
+  const tocSummary=tocGroup.locator('summary');
+  const tocPhoto=tocGroup.locator(`[data-library-file="${ids[8]}"]`);
   await expect(tocGroup.locator('.library-message-text')).toHaveText('TOC Asia 2026');
   await expect(groups.last()).toHaveAttribute('data-library-post',tocRoot);
   assert.equal(requests.filter(req=>req.route==='/api/v4/posts/'+tocRoot).length,1);
+  await expect(tocPhoto).toBeHidden();
+  await tocSummary.press('Enter');
+  await expect(tocPhoto).toBeVisible();
+  await tocSummary.press('Space');
+  await expect(tocPhoto).toBeHidden();
+  await tocSummary.click();
   assert.deepEqual(await tocGroup.locator('[data-library-file]').evaluateAll(items=>items.map(item=>item.dataset.libraryFile)),[ids[7],ids[8]]);
-  await tocGroup.locator(`[data-library-file="${ids[8]}"]`).click();
+  await tocPhoto.click();
   await expect(viewer.locator('.viewer-count')).toHaveText('이 스레드의 사진 · 2 / 2 · ← → 이동');
   await page.keyboard.press('ArrowLeft');
   await expect(viewer.locator('.strip-item.active')).toHaveAttribute('data-strip',ids[7]);
@@ -97,6 +106,7 @@ const olderPostId=i=>String(1000+i).padStart(26,'0'),tocRoot='9'.repeat(26),miss
   await expect(groups.first()).toHaveAttribute('data-library-post',postId);
   await expect(messageGroup.locator('.library-message-text')).toHaveText('한번에 보낸 파일');
   assert.deepEqual(await messageGroup.locator('[data-library-file]').evaluateAll(items=>items.map(item=>item.dataset.libraryFile)),[ids[1],ids[0]]);
+  await messageGroup.locator('summary').click();
   await messageGroup.locator(`[data-library-file="${ids[0]}"]`).click();
   await expect(viewer.locator('.viewer-count')).toHaveText('이 메시지의 사진 · 2 / 2 · ← → 이동');
   await expect(strip).toHaveCount(2);
@@ -104,6 +114,7 @@ const olderPostId=i=>String(1000+i).padStart(26,'0'),tocRoot='9'.repeat(26),miss
   await page.locator('#file-sort').selectOption('oldest');
   await expect(groups.first()).toHaveAttribute('data-library-post',tocRoot);
   await expect(groups.last()).toHaveAttribute('data-library-post',postId);
+  await expect(tocPhoto).toBeVisible();
   await page.locator('#file-sort').selectOption('newest');
   await page.locator('[data-file-filter=all]').click();
   await expect(messageGroup.locator('.library-card')).toHaveCount(5);
@@ -111,6 +122,7 @@ const olderPostId=i=>String(1000+i).padStart(26,'0'),tocRoot='9'.repeat(26),miss
   await expect(groups).toHaveCount(1);
   await expect(messageGroup.locator('.library-card')).toHaveCount(2);
   await page.locator('#library-select-mode').click();
+  await expect(messageGroup.locator(`[data-select-file="${ids[2]}"]`)).toBeVisible();
   await page.locator(`[data-select-file="${ids[2]}"]`).check();
   await libraryView.selectOption('files');
   await expect(groups).toHaveCount(0);
@@ -118,10 +130,29 @@ const olderPostId=i=>String(1000+i).padStart(26,'0'),tocRoot='9'.repeat(26),miss
   await page.locator('#library-clear-selection').click();
   await page.locator('#library-select-mode').click();
   await page.locator('#file-search').fill('');
-  await page.locator('[data-file-filter=all]').click();await page.locator('#library-select-mode').click();await expect(page.locator('#library-content .library-card')).toHaveCount(213);const heights=await page.locator('#library-content .library-card').evaluateAll(cards=>cards.map(card=>card.getBoundingClientRect().height));assert.ok(heights.every(height=>height>=223));await page.locator('#library-select-all').click();await expect(page.locator('#library-selection-count')).toHaveText('213개 선택');await page.locator('#library-clear-selection').click();
+  await libraryView.selectOption('messages');
+  await expect(tocPhoto).toBeVisible();
+  await page.locator('#library-close').click();
+  await page.locator('#open-library').click();
+  await expect(libraryView).toHaveValue('messages');
+  await expect(groups).toHaveCount(206);
+  await expect(page.locator('.library-message-group[open]')).toHaveCount(0);
+  await expect(page.locator('#library-selection-tools')).toBeHidden();
+  await libraryView.selectOption('files');
+  await page.locator('[data-file-filter=all]').click();
+  await page.locator('#library-select-mode').click();
+  await expect(page.locator('#library-content .library-card')).toHaveCount(213);
+  const geometry=await page.locator('#library-content').evaluate(content=>({
+    height:content.clientHeight,
+    gap:parseFloat(getComputedStyle(content).rowGap),
+    heights:[...content.querySelectorAll('.library-card')].map(card=>card.getBoundingClientRect().height),
+  }));
+  assert.ok(geometry.height>=geometry.heights[0]*3+geometry.gap*2,'The compact library should fit three full thumbnail rows');
+  assert.ok(geometry.heights.every(height=>Math.abs(height-150)<1));
+  await page.locator('#library-select-all').click();await expect(page.locator('#library-selection-count')).toHaveText('213개 선택');await page.locator('#library-clear-selection').click();
   await page.screenshot({path:path.join(root,'test-results/batch-selection-grid.png')});await page.locator('[data-select-file="'+ids[5]+'"]').check();await page.locator('#library-save-selected').click();await expect.poll(()=>slowOpened).toBeGreaterThan(0);await page.locator('#library-cancel-save').click();await expect(page.locator('#library-batch-status')).toContainText('취소됨');assert.ok(!(await fs.readdir(folder)).some(name=>name.endsWith('.part')));
   // Closing the file dialog does not stop a job, but logging out invalidates its session and cleans partial files.
   await page.locator('#library-save-selected').click();await expect.poll(()=>slowOpened).toBeGreaterThan(1);await page.locator('#library-close').click();await page.locator('#logout').click();await expect(page.locator('#remember-login')).toBeVisible();await expect.poll(async()=>!(await fs.readdir(folder)).some(name=>name.endsWith('.part'))).toBe(true);assert.ok(!errors.some(error=>/ResizeObserver loop|TypeError|ReferenceError/.test(error)),errors.join('\n'));
-  console.log('PASS: original-message groups for replies and thread-scoped photos, file view, sorting, filters, selection, stable viewer geometry, retry and cancellation');
+  console.log('PASS: collapsed thread groups, toggle and reopen behavior, compact library layout, file selection and thread-scoped viewer navigation');
  }finally{if(app)await app.close();for(const socket of websocket.clients)socket.terminate();websocket.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 })().catch(error=>{console.error(error);process.exitCode=1;});
