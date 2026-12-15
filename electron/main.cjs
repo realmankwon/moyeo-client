@@ -20,6 +20,8 @@ const { UpdateService } = require('./updates.cjs');
 const { importLegacyData } = require('./migrate-data.cjs');
 const { quitForInstall } = require('./install-exit.cjs');
 const { AccountService } = require('./account.cjs');
+const { AccountNotifications } = require('./account-notifications.cjs');
+const { read: readNotifyProps } = require('../src/notification-preferences.js');
 const { AdminService } = require('./admin.cjs');
 const { integrationAccess, manageIntegration } = require('./integrations.cjs');
 const { configureNotifications } = require('./notifications.cjs');
@@ -76,7 +78,10 @@ if (singleInstance) app.whenReady().then(async () => {
   handle('setCurrentChannel',(channel,title)=>chatWindows.setChannel(channel,title));
   handle('getActiveChannels',()=>chatWindows.activeChannels());
   handle('setFloatingTop',value=>chatWindows.setTop(value));
-  desktop = new DesktopService(electron, win, { session: () => client.mediaKey,nativeNotifications:notificationPolicy.native,ready:()=>incomingReady,account:()=>client.me?JSON.stringify([client.server,client.me.id]):null, saveSound: async enabled => {
+  desktop = new DesktopService(electron, win, { session: () => client.mediaKey,nativeNotifications:notificationPolicy.native,ready:()=>incomingReady,account:()=>client.me?JSON.stringify([client.server,client.me.id]):null, notificationSound: () => {
+    const props = readNotifyProps(client.me?.notify_props);
+    return props.desktop_sound === 'false' ? null : props.desktop_notification_sound;
+  }, saveSound: async enabled => {
     const settings = await readSettings(); settings.soundEnabled = enabled;
     await fs.writeFile(path.join(app.getPath('userData'), 'appearance.json'), JSON.stringify(settings)); return settings;
   } });
@@ -116,6 +121,14 @@ if (singleInstance) app.whenReady().then(async () => {
   });
   handle('admin',(action,params)=>{if(chatWindows.actor()?.floating)throw Error('서버 관리는 메인 창에서 열어 주세요.');return adminService.run(action,params);});
   const accountService=new AccountService(client);
+  const accountNotifications = new AccountNotifications(accountService);
+  handle('getAccountNotifications', () => accountNotifications.load());
+  handle('saveAccountNotifications', async (values, interval) => {
+    const props = await accountNotifications.save(values, interval);
+    chatWindows.broadcast('account:notifications', { userId: client.me.id, props });
+    return props;
+  });
+  handle('testAccountNotifications', () => accountNotifications.test());
   handle('accountProfile',()=>accountService.profile());
   handle('saveAccountProfile',async values=>{const user=await accountService.save(values);chatWindows.broadcast('account:profile-updated',user);return user;});
   handle('chooseProfileImage',async()=>{const {epoch,id}=await accountService.current();const result=await dialog.showOpenDialog(chatWindows.owner()||win,{title:'프로필 사진 선택',properties:['openFile'],filters:[{name:'이미지',extensions:['png','jpg','jpeg','webp','gif','bmp']}]});accountService.assert(epoch,id);if(result.canceled||!result.filePaths[0])return null;const stat=await fs.stat(result.filePaths[0]);if(!stat.isFile()||stat.size>10*1024*1024)throw Error('프로필 사진은 10MB 이하의 이미지를 선택해 주세요.');const image=nativeImage.createFromBuffer(await fs.readFile(result.filePaths[0]));if(image.isEmpty())throw Error('이 이미지 형식을 읽을 수 없습니다. PNG나 JPG 파일을 선택해 주세요.');const size=image.getSize();if(size.width*size.height>40000000)throw Error('이미지 해상도가 너무 큽니다. 작은 이미지로 다시 선택해 주세요.');const side=Math.min(size.width,size.height),bytes=image.crop({x:Math.floor((size.width-side)/2),y:Math.floor((size.height-side)/2),width:side,height:side}).resize({width:512,height:512,quality:'best'}).toPNG();return accountService.stagePicture(bytes,epoch,id);});

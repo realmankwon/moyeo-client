@@ -10,6 +10,7 @@ const serverSettings=(()=>{
        <span class="account-token-shortcut-arrow" aria-hidden="true">›</span>
      </button>
      <button type="button" class="secondary" id="open-account-settings"><strong>내 계정 설정</strong><small>프로필·비밀번호 · 서버의 내 계정에 적용</small></button>
+     <button type="button" class="secondary" id="open-account-notifications"><strong>알림 설정</strong><small>데스크톱·모바일·이메일·키워드</small></button>
      ${isFloating ? '' : '<button type="button" class="secondary" id="open-integrations" disabled hidden><strong>통합 관리</strong><small>웹훅·슬래시 명령어·봇 계정</small></button>'}
      <button type="button" class="secondary" id="open-server-management" disabled hidden><strong>서버 전체 관리</strong><small>사용자·역할·채널·저장소·SMTP</small></button>
      <p id="console-access-description">관리자 권한을 확인하는 중…</p>
@@ -17,6 +18,7 @@ const serverSettings=(()=>{
    <h3 class="device-settings-title">이 기기의 앱 설정</h3>`);
  $('#open-account-tokens',dialog).onclick=()=>{dialog.close();openAccount({tokens:true});};
  $('#open-account-settings',dialog).onclick=()=>{dialog.close();openAccount();};
+ $('#open-account-notifications',dialog).onclick=()=>{dialog.close();accountNotifications.open();};
  const integrationButton = $('#open-integrations',dialog);
  if (integrationButton) api.integrationAccess().then(access => {
    if (!integrationButton.isConnected || !dialog.open || epoch !== state.generation || !integrations.availableKinds(access).length) return;

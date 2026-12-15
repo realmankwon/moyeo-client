@@ -24,7 +24,7 @@ const me=id('a'),other=id('b'),third=id('c'),team=id('t'),home=id('h'),busy=id('
  const flagged=new Set();
  const send=(socket,event,data)=>{if(socket.readyState===1&&socket.authenticated)socket.send(JSON.stringify({event,data,broadcast:{},seq:socket.sequence++}));};
  const broadcast=(event,data)=>{for(const socket of websocket.clients)send(socket,event,data);};
- const post=(channel,message,mentions=[])=>{const item={id:String(next++).padStart(26,'0'),channel_id:channel,user_id:other,message,create_at:Date.now()};posts.get(channel).push(item);const target=rooms.find(value=>value.id===channel);target.last_post_at=item.create_at;target.total_msg_count++;broadcast('posted',{post:JSON.stringify(item),mentions:JSON.stringify(mentions)});return item;};
+ const post=(channel,message,mentions=[],followers=[],rootId='')=>{const item={id:String(next++).padStart(26,'0'),channel_id:channel,user_id:other,message,root_id:rootId,create_at:Date.now()};posts.get(channel).push(item);const target=rooms.find(value=>value.id===channel);target.last_post_at=item.create_at;target.total_msg_count++;broadcast('posted',{post:JSON.stringify(item),mentions:JSON.stringify(mentions),followers:JSON.stringify(followers)});return item;};
  const server=http.createServer(async(req,res)=>{
   let raw='';for await(const part of req)raw+=part;const body=raw?JSON.parse(raw):{},url=new URL(req.url,'http://fixture'),route=url.pathname.replace('/api/v4',''),parts=route.split('/');
   requests.push({route,method:req.method,body});res.setHeader('Content-Type','application/json');let data={};
@@ -98,8 +98,12 @@ const me=id('a'),other=id('b'),third=id('c'),team=id('t'),home=id('h'),busy=id('
   post(muted,'조용히 쌓이는 글');await expect(row(muted).locator('.badge')).toHaveText('1');await expect(row(muted).locator('.badge')).toHaveClass(/badge-muted/);
   post(mentionOnly,'멘션 없는 글');await expect(row(mentionOnly).locator('.badge')).toHaveText('1');
   await page.waitForTimeout(200);await expect(page.locator('#incoming-header')).toBeHidden();
-  post(mentionOnly,'@tester 확인 부탁',[me]);await expect(page.locator('#incoming-header [data-incoming-room="'+mentionOnly+'"]')).toBeVisible();
+  const thread=post(mentionOnly,'@tester 확인 부탁',[me]);await expect(page.locator('#incoming-header [data-incoming-room="'+mentionOnly+'"]')).toBeVisible();
   await expect(row(mentionOnly).locator('.badge')).toHaveText('@ 2');
+  await page.locator('#incoming-dismiss').click();
+  post(mentionOnly,'팔로우한 스레드의 답글',[],[me],thread.id);
+  await expect(page.locator('#incoming-header [data-incoming-room="'+mentionOnly+'"]')).toBeVisible();
+  await expect(row(mentionOnly).locator('.badge')).toHaveAttribute('aria-label','멘션 1개 · 안 읽은 메시지 3개');
 
   // Opening a room clears its count.
   await page.locator('[data-channel="'+busy+'"]').click();await expect(page.locator('.chat-header h2')).toHaveText('밀린 방');await expect(row(busy).locator('.badge')).toHaveCount(0);
@@ -109,6 +113,9 @@ const me=id('a'),other=id('b'),third=id('c'),team=id('t'),home=id('h'),busy=id('
   await page.locator('[data-room-level="mute"]').click();
   await expect.poll(()=>made('PUT','/channels/'+busy+'/members/'+me+'/notify_props').at(-1)?.body).toMatchObject({desktop:'none',mark_unread:'mention',channel_id:busy,user_id:me});
   await expect(row(busy)).toHaveClass(/is-muted/);await expect(page.locator('#room-info')).toHaveClass(/is-muted/);
+  await page.locator('[data-room-level="default"]').click();
+  await expect.poll(()=>made('PUT','/channels/'+busy+'/members/'+me+'/notify_props').at(-1)?.body).toMatchObject({desktop:'default',mark_unread:'all'});
+  await expect(row(busy)).not.toHaveClass(/is-muted/);
   await page.locator('#room-header').fill('새 헤더');await page.getByRole('button',{name:'소개 저장'}).click();
   await expect.poll(()=>made('PUT','/channels/'+busy+'/patch').at(-1)?.body.header).toBe('새 헤더');await expect(page.locator('.chat-header p')).toHaveText('새 헤더');
   await page.locator('#room-invite-search').fill('third');await page.locator('#room-invite-search').press('Enter');await page.locator('[data-room-invite="'+third+'"]').click();
@@ -142,7 +149,7 @@ const me=id('a'),other=id('b'),third=id('c'),team=id('t'),home=id('h'),busy=id('
   await expect.poll(()=>made('POST','/channels/group').at(-1)?.body).toEqual([me,other,third]);await expect(page.locator('.chat-header h2')).toHaveText('친구, 셋째');
 
   // Saved messages and mentions.
-  await page.locator('[data-channel="'+mentionOnly+'"]').click();const target=page.locator('.message',{hasText:'확인 부탁'});
+  await page.locator('[data-channel="'+mentionOnly+'"]').click();const target=page.locator(`[data-message-id="${thread.id}"]`);
   await target.locator('.bubble').click({button:'right'});await page.getByRole('menuitem',{name:'메시지 저장'}).click();
   await expect(target.locator('.post-saved-label')).toBeVisible();await expect.poll(()=>flagged.size).toBe(1);
   await page.locator('#nav-saved').click();await expect(page.locator('#collection-list .search-result')).toHaveCount(1);await shot('06-saved');

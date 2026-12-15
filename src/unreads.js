@@ -49,9 +49,9 @@ const unreads = (() => {
   }
   function level(id) {
     const props = members.get(id)?.notify_props;
-    if (!props) return 'all';
+    if (!props) return 'default';
     if (props.mark_unread === 'mention' || props.desktop === 'none') return 'mute';
-    return props.desktop === 'mention' ? 'mention' : 'all';
+    return ['mention', 'all'].includes(props.desktop) ? props.desktop : 'default';
   }
   async function setLevel(id, value) {
     const props = await api.setChannelNotify(id, value);
@@ -61,9 +61,10 @@ const unreads = (() => {
   }
   // Whether a new post in this room should raise the banner, sound and OS notification.
   function alerts(channel, mentioned) {
-    const value = level(channel.id);
-    if (value === 'mute') return false;
-    return value === 'all' || channel.type === 'D' || mentioned || grew.has(channel.id);
+    const room = level(channel.id);
+    const value = room === 'default' ? accountNotifications.effective().desktop : room;
+    if (value === 'mute' || value === 'none') return false;
+    return value === 'all' || channel.type === 'D' || (room === 'default' && channel.type === 'G') || mentioned || grew.has(channel.id);
   }
   function badge(id) {
     const { count, mentions } = counts(id), legacy = state.unread[id];

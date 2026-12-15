@@ -255,7 +255,11 @@ class MattermostClient {
   }
   async setChannelNotify(id, level) {
     if (!this.me) throw new Error('먼저 로그인해 주세요.');
-    const values = { all: { desktop: 'all', mark_unread: 'all' }, mention: { desktop: 'mention', mark_unread: 'all' }, mute: { desktop: 'none', mark_unread: 'mention' } }[level];
+    const levels = {
+      default: { desktop: 'default', mark_unread: 'all' }, all: { desktop: 'all', mark_unread: 'all' },
+      mention: { desktop: 'mention', mark_unread: 'all' }, mute: { desktop: 'none', mark_unread: 'mention' },
+    };
+    const values = Object.hasOwn(levels, level) ? levels[level] : null;
     if (!values) throw new Error('알림 설정값이 올바르지 않습니다.');
     await this.request(`/channels/${validId(id)}/members/${validId(this.me.id)}/notify_props`, { method: 'PUT', body: { user_id: this.me.id, channel_id: id, ...values } });
     return values;

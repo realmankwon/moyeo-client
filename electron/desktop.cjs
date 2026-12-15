@@ -34,7 +34,11 @@ class DesktopService {
   }
   notify(value, epoch, force=false) {
     this.rooms.delete(value.channel); this.rooms.set(value.channel, { title: value.title, epoch }); this.refresh();
-    if (this.settings.soundEnabled !== false && Date.now() - this.lastSound > 1500) { this.lastSound = Date.now(); this.win.webContents.send('incoming:sound'); }
+    const sound = this.options.notificationSound ? this.options.notificationSound() : 'default';
+    if (sound && this.settings.soundEnabled !== false && Date.now() - this.lastSound > 1500) {
+      this.lastSound = Date.now();
+      this.win.webContents.send('incoming:sound', sound);
+    }
     if (force || !this.win.isFocused()) {
       this.win.flashFrame(true);
       const balloon = () => { this.balloon = { channel: value.channel, epoch }; this.tray.displayBalloon?.({ title: `${value.title.slice(0,80)} · 새 메시지`, content: '클릭하면 이 대화방으로 이동합니다.', noSound: true, respectQuietTime: true }); };
