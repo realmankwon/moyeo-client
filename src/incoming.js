@@ -82,8 +82,7 @@ const incoming = (() => {
   api?.onIncomingOpen(id => open(id));
   api?.onChannelRead(id=>markRead(id));
   api?.onPostSent(post=>noteOwn(post));
-  const sound = new Audio('assets/message.wav'); sound.preload = 'auto'; sound.volume = .65;
-  api?.onIncomingSound(() => { sound.currentTime = 0; sound.play().catch(() => {}); });
+  api?.onIncomingSound(sound => { accountNotifications.playSound(sound).catch(() => {}); });
   api?.onSoundSetting(enabled => { state.settings.soundEnabled = enabled; if ($('#sound-enabled')) $('#sound-enabled').checked = enabled; });
   return { start, noteOwn, receive, render, markRead, applyReads, reconcile, reset, has };
 })();

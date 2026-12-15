@@ -43,7 +43,7 @@ const rooms = (() => {
   async function openInfo(id) {
     const channel = state.channels.find(item => item.id === id); if (!channel || state.demo) return;
     const current = ++ticket, epoch = state.generation, dialog = $('#room-dialog'), team = ['O', 'P'].includes(channel.type);
-    const levels = [['all', '모든 메시지', '새 글마다 알림'], ['mention', '멘션만', '나를 부를 때만 알림'], ['mute', '알림 끄기', '배지만 조용히 표시']];
+    const levels = [['default', '계정 기본값', '내 알림 설정 적용'], ['all', '모든 메시지', '새 글마다 알림'], ['mention', '멘션만', '나를 부를 때만 알림'], ['mute', '알림 끄기', '배지만 조용히 표시']];
     dialog.innerHTML = `<div class="dialog-head"><h2 id="room-title">대화방 정보</h2><button type="button" class="icon-btn" id="room-close" aria-label="대화방 정보 닫기">${icon('close')}</button></div>
       <div class="room-summary">${conversationAvatar(channel)}<div><strong>${esc(channelName(channel))}</strong><small id="room-kind">${esc(kind(channel))}${team && state.teams[channel.team_id]?.display_name ? ` · ${esc(state.teams[channel.team_id].display_name)}` : ''}</small></div></div>
       <section class="settings-section"><p class="section-label">알림</p><div class="segmented" id="room-levels" role="group" aria-label="이 대화방 알림">${levels.map(([value, label, hint]) => `<button type="button" data-room-level="${value}" aria-pressed="${unreads.level(id) === value}"><strong>${label}</strong><small>${hint}</small></button>`).join('')}</div><p class="dialog-intro room-note">Mattermost 계정에 저장되어 다른 기기에도 적용됩니다.</p></section>
@@ -58,7 +58,7 @@ const rooms = (() => {
         await unreads.setLevel(id, value); if (epoch !== state.generation) return;
         dialog.querySelectorAll('[data-room-level]').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
         if (state.selected === id && $('#room-info')) { $('#room-info').innerHTML = icon(value === 'mute' ? 'bellOff' : 'info'); $('#room-info').classList.toggle('is-muted', value === 'mute'); }
-        toast(value === 'mute' ? '이 대화방 알림을 껐습니다.' : value === 'mention' ? '멘션될 때만 알립니다.' : '모든 새 메시지를 알립니다.');
+        toast({ default: '계정의 기본 알림을 적용합니다.', mute: '이 대화방 알림을 껐습니다.', mention: '멘션될 때만 알립니다.', all: '모든 새 메시지를 알립니다.' }[value]);
       } catch (error) { if (epoch === state.generation) toast(`알림 설정을 저장하지 못했습니다. ${clean(error)}`); }
       finally { dialog.querySelectorAll('[data-room-level]').forEach(item => { item.disabled = false; }); }
     });

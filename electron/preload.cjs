@@ -26,6 +26,12 @@ api.integrationAccess=()=>ipcRenderer.invoke('integrationAccess');
 api.openSystemConsole=section=>ipcRenderer.invoke('openSystemConsole',section);
 for(const name of ['chooseProfileImage','saveProfileImage','resetProfileImage','saveCustomStatus','clearCustomStatus','accountProfile','saveAccountProfile','changeAccountPassword','pinnedPosts','setPostPin'])api[name]=(...args)=>ipcRenderer.invoke(name,...args);
 for (const name of ['accountTokenPolicy', 'listAccountTokens', 'createAccountToken', 'changeAccountToken']) api[name] = (...args) => ipcRenderer.invoke(name, ...args);
+for (const name of ['getAccountNotifications', 'saveAccountNotifications', 'testAccountNotifications']) api[name] = (...args) => ipcRenderer.invoke(name, ...args);
+api.onAccountNotifications = listener => {
+  const handler = (_event, value) => listener(value);
+  ipcRenderer.on('account:notifications', handler);
+  return () => ipcRenderer.removeListener('account:notifications', handler);
+};
 api.onAccountProfile=listener=>{const handler=(_event,user)=>listener(user);ipcRenderer.on('account:profile-updated',handler);return()=>ipcRenderer.removeListener('account:profile-updated',handler);};
 api.onAccountLogout=listener=>{const handler=()=>listener();ipcRenderer.on('account:logout',handler);return()=>ipcRenderer.removeListener('account:logout',handler);};
 api.sendTyping = (channel,parent) => ipcRenderer.invoke('sendTyping',channel,parent);
@@ -50,6 +56,6 @@ for (const name of ['reactions', 'setReaction']) api[name] = (...args) => ipcRen
 for (const name of ['notifyIncoming', 'setIncomingCount']) api[name] = (...args) => ipcRenderer.invoke(name, ...args);
 api.clearIncoming = id => ipcRenderer.invoke('clearIncoming', id);
 api.onIncomingOpen = listener => { const handler = (_event, id) => listener(id); ipcRenderer.on('incoming:open', handler); return () => ipcRenderer.removeListener('incoming:open', handler); };
-api.onIncomingSound = listener => { const handler = () => listener(); ipcRenderer.on('incoming:sound', handler); return () => ipcRenderer.removeListener('incoming:sound', handler); };
+api.onIncomingSound = listener => { const handler = (_event, sound) => listener(sound); ipcRenderer.on('incoming:sound', handler); return () => ipcRenderer.removeListener('incoming:sound', handler); };
 api.onSoundSetting = listener => { const handler = (_event, enabled) => listener(enabled); ipcRenderer.on('incoming:sound-setting', handler); return () => ipcRenderer.removeListener('incoming:sound-setting', handler); };
 contextBridge.exposeInMainWorld('messenger', api);

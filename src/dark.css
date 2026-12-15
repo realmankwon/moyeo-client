@@ -452,6 +452,9 @@
 :where(:root[data-theme="dark"]) .integration-row small,:where(:root[data-theme="dark"]) .integration-row p{color:#8394a9}
 :where(:root[data-theme="dark"]) #integration-form textarea{border:1px solid #303944;background:#181a1d;color:#acb7c8}
 :where(:root[data-theme="dark"]) .integration-secret{border:1px solid #303944;background:#242c39}
+:where(:root[data-theme="dark"]) #account-notifications-form fieldset{border:1px solid var(--line)}
+:where(:root[data-theme="dark"]) .notification-test{border-top:1px solid var(--line)}
+:where(:root[data-theme="dark"]) #account-notifications-status,:where(:root[data-theme="dark"]) #account-notifications-test-status{color:var(--ink-2)}
 /* rooms.css */
 :where(:root[data-theme="dark"]) .row-detail .badge{background:#f0635c;color:#181a1d}
 :where(:root[data-theme="dark"]) .row-detail .badge.badge-mention{background:#e2433b;box-shadow:0 0 0 2px #4b211d}

@@ -552,7 +552,7 @@ async function logout(skipServer = false) {
   personal.reset(); gifs.reset();
   messageActions.reset();
   reactions.reset();
-  incoming.reset(); unreads.reset();
+  incoming.reset(); unreads.reset(); accountNotifications.reset();
   state.ready = false; state.teams = {}; state.favorites = new Set(); state.favoritePending = new Set(); state.favoritesReady = false;
   state.generation++; state.me = null; state.selected = null; state.channels = []; state.posts = []; state.users = {}; state.drafts = {}; state.previews = {}; state.unread = {}; state.search = ''; state.filter = 'all';
   const wasDemo = state.demo; state.demo = false;

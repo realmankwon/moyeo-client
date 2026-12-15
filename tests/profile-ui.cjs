@@ -6,6 +6,9 @@ const root=path.resolve(__dirname,'..'),me='a'.repeat(26),other='b'.repeat(26),r
  const accountTokens=new Map([[otherTokenId,{id:otherTokenId,user_id:other,description:'다른 계정 토큰',is_active:true,token:'other-test-secret'}]]);
  let tokensEnabled=true, tokenPermission=true, tokenMaxDays='14';
  const users=new Map([[me,{id:me,username:'alice',nickname:'앨리스',email:'alice@example.com',roles:'system_user',last_picture_update:0,props:{},mfa_secret:'never-return-this'}],[other,{id:other,username:'bob',nickname:'밥',email:'bob@example.com',roles:'system_user',last_picture_update:0,props:{}}]]);
+ const preferences=new Map();
+ let mailAvailable=true,pushAvailable=true,testAvailable=true;
+ users.get(me).notify_props={desktop:'all',email:'false',mention_keys:'alice',auto_responder_message:'Preserve this setting'};
  const channel={id:room,type:'D',name:me+'__'+other,last_post_at:Date.now()-1000},posts=Array.from({length:30},(_,i)=>({id:String(1000+i).padStart(26,'0'),channel_id:room,user_id:i%2?other:me,message:'검증 메시지 '+i,create_at:Date.now()-60000+i*1000}));let websocket;
  const broadcast=user=>{for(const socket of websocket.clients)if(socket.readyState===1&&socket.authenticated)socket.send(JSON.stringify({event:'user_updated',data:{user:JSON.stringify(user)},seq:socket.sequence++}));};
  const server=http.createServer(async(req,res)=>{
@@ -14,8 +17,26 @@ const root=path.resolve(__dirname,'..'),me='a'.repeat(26),other='b'.repeat(26),r
   else if(route==='/api/v4/users/me')data=users.get(id);
   else if(route==='/api/v4/users/me/channels')data=[channel];
   else if(route==='/api/v4/users/me/teams')data=[];
-  else if(route==='/api/v4/users/me/preferences'||route==='/api/v4/emoji')data=[];
-  else if(route==='/api/v4/config/client')data={EnableUserAccessTokens:String(tokensEnabled),...(tokenMaxDays===null?{}:{MaximumPersonalAccessTokenLifetimeDays:tokenMaxDays})};
+  else if(route==='/api/v4/users/me/preferences'){
+   if(req.method==='PUT'){
+    assert.equal(body[0].user_id,id);
+    preferences.set(id,body);
+    data={status:'OK'};
+   }else data=preferences.get(id)||[];
+  }
+  else if(route==='/api/v4/emoji')data=[];
+  else if(route==='/api/v4/config/client')data={EnableUserAccessTokens:String(tokensEnabled),SendEmailNotifications:String(mailAvailable),SendPushNotifications:String(pushAvailable),EnableEmailBatching:'true',...(tokenMaxDays===null?{}:{MaximumPersonalAccessTokenLifetimeDays:tokenMaxDays})};
+  else if(route==='/api/v4/notifications/test'&&req.method==='POST'){
+   if(!testAvailable){res.statusCode=404;return res.end('{}');}
+   data={status:'OK'};
+  }
+  else if(route===`/api/v4/users/${id}/patch`&&req.method==='PUT'){
+   assert.deepEqual(Object.keys(body),['notify_props']);
+   const user=users.get(id);
+   user.notify_props=body.notify_props;
+   broadcast(user);
+   data=user;
+  }
   else if(route===`/api/v4/users/${id}/tokens`){
    if(!tokenPermission){res.statusCode=403;return res.end('{}');}
    if(req.method==='POST'){
@@ -129,6 +150,53 @@ const root=path.resolve(__dirname,'..'),me='a'.repeat(26),other='b'.repeat(26),r
   await expect(tokenValue).toHaveValue(secret);
   await account.getByRole('button',{name:'계정 설정 닫기'}).click();
   await expect(tokenValue).toHaveValue('');
+  const notices=a.locator('#account-notifications-dialog');
+  const field=name=>notices.locator(`[name="${name}"]`);
+  const openNotices=async()=>{
+   await a.locator('#nav-settings').click();
+   await a.locator('#open-account-notifications').click();
+   await expect(notices.locator('#account-notifications-form')).toBeVisible();
+  };
+  await openNotices();
+  await expect(field('emailInterval')).toHaveValue('0');
+  await expect(field('usernameKey')).toBeChecked();
+  await field('emailInterval').selectOption('900');
+  await field('email_threads').selectOption('mention');
+  await field('desktop').selectOption('none');
+  await field('push').selectOption('all');
+  await field('push_status').selectOption('offline');
+  await field('desktop_notification_sound').selectOption('Ripple');
+  await notices.getByRole('button',{name:'미리 듣기'}).click();
+  await field('keywords').fill('긴급, 배포\n서버');
+  await notices.getByRole('button',{name:'알림 설정 저장'}).click();
+  await expect(notices.locator('#account-notifications-status')).toContainText('저장했습니다');
+  assert.deepEqual(preferences.get(me),[{user_id:me,category:'notifications',name:'email_interval',value:'900'}]);
+  assert.deepEqual(users.get(me).notify_props,{
+   desktop:'none',email:'true',mention_keys:'alice,긴급,배포,서버',auto_responder_message:'Preserve this setting',
+   push:'all',push_status:'offline',desktop_notification_sound:'Ripple',email_threads:'mention',
+  });
+  assert.equal(users.get(other).notify_props,undefined);
+  assert.equal(await a.evaluate(()=>unreads.alerts({id:state.selected,type:'O'},false)),false);
+  await notices.getByRole('button',{name:'기기 전체에 테스트 알림 보내기'}).click();
+  await expect(notices.locator('#account-notifications-test-status')).toContainText('서버에서 테스트 알림을 보냈습니다');
+  assert.equal(requests.filter(request=>request.route==='/api/v4/notifications/test'&&request.id===me).length,1);
+  testAvailable=false;
+  await notices.getByRole('button',{name:'기기 전체에 테스트 알림 보내기'}).click();
+  await expect(notices.locator('#account-notifications-test-status')).toContainText('지원하지 않습니다');
+  await notices.getByRole('button',{name:'알림 설정 닫기'}).click();
+  await openNotices();
+  await expect(field('emailInterval')).toHaveValue('900');
+  await expect(field('keywords')).toHaveValue('긴급, 배포, 서버');
+  await expect(field('desktop_notification_sound')).toHaveValue('Ripple');
+  await notices.getByRole('button',{name:'알림 설정 닫기'}).click();
+  mailAvailable=pushAvailable=false;
+  await openNotices();
+  await expect(field('emailInterval')).toBeDisabled();
+  await expect(field('push')).toBeDisabled();
+  await expect(field('desktop')).toBeEnabled();
+  await assert.rejects(a.evaluate(()=>window.messenger.saveAccountNotifications({},30)),/관리자가 활성화/);
+  assert.equal(preferences.get(me)[0].value,'900');
+  console.log('PASS: personal notification settings, email batching, preference scope, desktop filtering and server test notifications');
   console.log('PASS: personal access token limits, one-time reveal and copy, owner checks, deactivate/reactivate/revoke, disabled-server feedback, and older-server issuance');
   console.log('PASS: profile picture choose/cancel/preview/multipart upload/reset; Unicode status and native/custom emoji selection, expiry, name badges, two-process user updates/reconnect recovery, cached-avatar refresh, preserved peer draft/scroll, persistence and disabled-feature errors');
  }finally{for(const app of apps.reverse())await app.close();for(const socket of websocket.clients)socket.terminate();websocket.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
