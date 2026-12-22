@@ -546,6 +546,8 @@
 :where(:root[data-theme="dark"]) .rail-bottom .icon-btn{color:var(--ink-3)}
 :where(:root[data-theme="dark"]) .rail-bottom .icon-btn:hover{background:color-mix(in srgb,var(--ink) 6%,transparent);color:var(--ink-2)}
 :where(:root[data-theme="dark"]) .conversation-list{background:var(--surface);border-right:1px solid var(--line)}
+:where(:root[data-theme="dark"]) .chat-resize::after{background:var(--ink-3)}
+:where(:root[data-theme="dark"]) .chat-resize:is(:hover,:where(:root[data-theme="dark"]) :focus-visible,:where(:root[data-theme="dark"]) .dragging)::after{background:var(--ink)}
 :where(:root[data-theme="dark"]) .list-head{border-bottom:0}
 :where(:root[data-theme="dark"]) .heading-row h1{color:var(--ink)}
 :where(:root[data-theme="dark"]) .heading-row h1 span{background:var(--surface-3);color:var(--ink-3)}

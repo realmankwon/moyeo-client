@@ -11,7 +11,7 @@ body{font-family:"Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFo
 ::selection{background:color-mix(in srgb,var(--accent) 55%,transparent)}
 
 /* Rail */
-body:not(.floating) .shell{grid-template-columns:64px 320px minmax(0,1fr)}
+body:not(.floating) .shell{grid-template-columns:64px var(--conversation-width,320px) minmax(0,1fr)}
 .rail{background:var(--rail);border-right:1px solid var(--line);padding:14px 0 12px;gap:14px}
 .rail .brandmark{width:34px;height:34px;border-radius:11px}
 .rail-nav{gap:4px;margin-top:8px}
@@ -26,7 +26,12 @@ body:not(.floating) .shell{grid-template-columns:64px 320px minmax(0,1fr)}
 .rail-bottom .icon-btn svg{width:19px;height:19px}
 
 /* Conversation list */
-.conversation-list{background:var(--surface);border-right:1px solid var(--line)}
+.conversation-list{position:relative;min-width:0;background:var(--surface);border-right:1px solid var(--line)}
+.chat-resize{position:absolute;z-index:3;touch-action:none;user-select:none}
+.chat-resize::after{content:"";position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);border-radius:5px;background:var(--ink-3);opacity:.55}
+.chat-resize:is(:hover,:focus-visible,.dragging)::after{background:var(--ink);opacity:.8}
+#chat-width-resize{inset:0 -7px 0 auto;width:12px;cursor:col-resize}
+#chat-width-resize::after{width:3px;height:32px}
 .list-head{padding:16px 16px 10px;border-bottom:0}
 .heading-row h1{font-size:19px;font-weight:750;letter-spacing:-.03em;color:var(--ink)}
 .heading-row h1 span{height:19px;min-width:21px;border-radius:6px;background:var(--surface-3);color:var(--ink-3)}
@@ -75,6 +80,9 @@ body:not(.floating) .shell{grid-template-columns:64px 320px minmax(0,1fr)}
 
 /* Chat header */
 .chat-pane .chat-header{min-height:58px;padding:9px 16px 9px 18px;gap:11px;border-bottom:1px solid var(--line);background:var(--pane-surface,var(--surface))}
+.chat-header>div:not(.header-actions){min-width:0}
+.chat-header>div:not(.header-actions) h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-header .header-actions{flex-shrink:0}
 .chat-header>.avatar{width:36px;height:36px;border-radius:12px}
 .chat-header h2{font-size:15px;font-weight:720;letter-spacing:-.02em;margin-bottom:2px}
 .chat-header p{font-size:11px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -120,7 +128,10 @@ body.floating .chat-pane .composer-wrap{margin:0 10px 10px;padding:8px 12px}
 .format-button:hover{background:color-mix(in srgb,var(--ink) 7%,transparent);color:var(--ink)}
 .preview-toggle{color:var(--ink-3)}
 .preview-toggle[aria-pressed=true]{background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}
-.composer-wrap textarea{height:50px;color:inherit}
+.composer-wrap textarea{height:var(--composer-height,50px);color:inherit}
+.composer-wrap .composer-preview{height:var(--composer-height,auto);min-height:var(--composer-height,65px);max-height:var(--composer-height,190px)}
+#chat-input-resize{top:-7px;left:50%;transform:translateX(-50%);width:58px;height:14px;cursor:row-resize}
+#chat-input-resize::after{width:31px;height:3px}
 .composer-wrap textarea::placeholder{color:var(--ink-3)}
 .composer-bottom{gap:4px}
 .composer-bottom .icon-btn{width:32px;height:32px;border-radius:9px;color:var(--ink-2)}
@@ -163,7 +174,7 @@ input::placeholder,textarea::placeholder{color:var(--ink-3)}
 #theme-toggle svg{width:19px;height:19px}
 .theme-choice{display:grid;grid-template-columns:repeat(3,1fr)}
 
-@media(max-width:1050px){body:not(.floating) .shell{grid-template-columns:60px 280px minmax(0,1fr)}.conversation-list .chat-row{padding-left:10px}}
+@media(max-width:1050px){body:not(.floating) .shell{grid-template-columns:60px var(--conversation-width,280px) minmax(0,1fr)}.conversation-list .chat-row{padding-left:10px}}
 
 /* Tabs inside dialogs: underline style instead of filled pills */
 .search-tabs{gap:2px;padding:0;border-bottom:1px solid var(--line)}

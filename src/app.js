@@ -3,6 +3,7 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const root = $('#app');
 const api = window.messenger;
 const isFloating = new URLSearchParams(location.search).has('floating');
+let chatResizeCleanup = () => {};
 document.body.classList.toggle('floating',isFloating);
 api?.onAccountLogout(()=>logout());
 api?.onAccountCleared(()=>logout(true));
@@ -80,6 +81,8 @@ function applySettings() {
   document.title = `${state.settings.name} · Mattermost`;
 }
 function renderLogin() {
+  chatResizeCleanup();
+  chatResizeCleanup = () => {};
   root.innerHTML = `<main class="login-page"><section class="login-story">${brand()}<div><p class="eyebrow">A LITTLE CLOSER, TOGETHER</p><h1>일하는 사이도,<br>대화는 편하게.</h1><p class="intro">익숙한 메신저의 편안함으로<br>우리 팀의 이야기를 이어가세요.</p><div class="sample"><div class="sample-line">${avatar('지은', 1, true)}<div class="sample-bubble">새로운 아이디어가 떠올랐어요 💡<br>잠깐 이야기 나눌까요?</div></div><div class="sample-line right"><div class="sample-bubble">좋아요! 여기서 함께 이야기해요.</div></div></div></div><small>YOUR TEAM. YOUR SPACE. &nbsp; Powered by Mattermost</small></section><section class="login-form-wrap"><form class="login-form"><h2>반가워요 👋</h2><p>사용 중인 Mattermost 서버에 연결하세요.</p><label class="field"><span>서버 주소</span><input name="server" type="url" placeholder="https://mattermost.company.com" required></label><div class="mode-select"><button type="button" class="active" data-mode="password">계정 로그인</button><button type="button" data-mode="token">액세스 토큰</button></div><div id="credentials"><label class="field"><span>이메일 또는 아이디</span><input name="login" autocomplete="username" required placeholder="name@company.com"></label><label class="field"><span>비밀번호</span><input name="password" type="password" autocomplete="current-password" required placeholder="비밀번호 입력"></label><label class="field"><span>인증 코드 <small>(MFA 사용 시)</small></span><input name="mfa" inputmode="numeric" autocomplete="one-time-code" placeholder="선택 사항"></label></div><p class="error" role="alert" id="login-error"></p><button class="primary" type="submit">연결하기</button><div class="or">먼저 둘러보고 싶다면</div><button type="button" class="demo-btn" id="demo-start">데모로 체험하기 →</button><div style="text-align:center;margin-top:20px"><button type="button" class="text-btn" id="login-settings">${icon('settings')} 화면 및 브랜드 설정</button></div></form></section></main>`;
   const form = $('.login-form');
   // Chromium's native validation bubbles are easy to miss in desktop windows.
@@ -230,6 +233,7 @@ function refreshFavoriteButtons() {
 }
 function renderShell() {
   root.innerHTML = `<main class="shell"><aside class="rail" aria-label="주 메뉴"><span class="brandmark" title="${esc(state.settings.name)}">${imageOrIcon('logo', 'chat')}</span><nav class="rail-nav"><button class="nav-button" id="nav-people" title="사용자 찾기">${imageOrIcon('peopleIcon', 'people')}<span>사람</span></button><button class="nav-button active" id="nav-chats" title="채팅 목록">${imageOrIcon('chatIcon', 'chat')}<span>채팅</span></button></nav><div class="rail-bottom"><button class="icon-btn" id="theme-toggle"></button><button class="nav-button" id="nav-settings" title="설정">${imageOrIcon('settingsIcon', 'settings')}<span>설정</span></button><button class="icon-btn" id="logout" title="${state.demo ? '데모 나가기' : '로그아웃'}" aria-label="로그아웃">${icon('logout')}</button>${avatar(displayName(state.me), 3, true)}</div></aside><section class="conversation-list"><header class="list-head"><div class="heading-row"><h1>채팅<span>${state.channels.length}</span></h1><button class="icon-btn" id="new-chat" title="새 개인 대화" aria-label="새 개인 대화">${icon('plus')}</button></div><div class="search">${icon('search')}<input id="channel-search" placeholder="대화방, 이름 검색" aria-label="대화방 검색" value="${esc(state.search)}"></div><div class="tabs"><button class="tab ${state.filter === 'all' ? 'active' : ''}" data-filter="all">전체</button><button class="tab ${state.filter === 'direct' ? 'active' : ''}" data-filter="direct">개인</button><button class="tab ${state.filter === 'group' ? 'active' : ''}" data-filter="group">그룹 · 채널</button></div></header><div class="list-scroll" id="channel-list"></div><footer class="list-footer"><span class="status-dot"></span><span id="connection-label">${state.demo ? '데모 공간 · 서버 연결 없음' : '실시간 연결됨'}</span></footer></section><section class="chat-pane" id="chat-pane"></section></main>`;
+  if (!isFloating) chatLayout.mountSidebar($('.shell'));
   state.ready = true;
   $('.rail-bottom > .avatar').outerHTML = accountAvatar(state.me.id, true);
   $('.tabs').innerHTML = [['all', '전체'], ['channel', '채널'], ['direct', 'DM'], ['group', '그룹'], ['favorite', '★']].map(([key, label]) => `<button class="tab ${state.filter === key ? 'active' : ''}" data-filter="${key}" aria-label="${key === 'favorite' ? '즐겨찾기만 보기' : label}">${label}</button>`).join('');
@@ -330,6 +334,8 @@ function showLatestOrUnread(id, pending) {
   if (anchor) retainHistoryPosition(area, { id: first.id, offset: (anchor.querySelector('.bubble-row') || anchor).getBoundingClientRect().top - top });
 }
 function renderChat() {
+  chatResizeCleanup();
+  chatResizeCleanup = () => {};
   const channel = state.channels.find(c => c.id === state.selected);
   if (!channel) { $('#chat-pane').innerHTML = `<div class="empty-pane"><div><span class="brandmark">${imageOrIcon('logo', 'chat')}</span><h2>이야기가 모이는 곳</h2><p>왼쪽에서 대화를 선택하거나<br>새 개인 대화를 시작해 보세요.</p></div></div>`; return; }
   const name = channelName(channel);
@@ -366,6 +372,7 @@ function renderChat() {
     finally { if (epoch === state.generation && $('#refresh')) $('#refresh').disabled = false; }
   };
   composer.mount(channel.id);
+  chatResizeCleanup = chatLayout.mountComposer($('#chat-pane'), isFloating);
   renderMessages(true);
 }
 let scrollCleanup = () => {};
