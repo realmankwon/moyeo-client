@@ -32,14 +32,14 @@ const rooms=['c','d','e'].map((letter,i)=>({id:letter.repeat(26),name:'room-'+i,
   const launch=()=>electron.launch({...(env.MOYEO_EXECUTABLE?{executablePath:env.MOYEO_EXECUTABLE}:{}),args:[...(!env.MOYEO_EXECUTABLE||env.MOYEO_UI_DEV?[root]:[]),`--user-data-dir=${profile}`],env});
   async function login(){const page=await app.firstWindow();await page.locator('[data-mode=token]').click();await page.locator('[name=server]').fill(`http://127.0.0.1:${server.address().port}`);await page.locator('[name=token]').fill('theme-fixture-token');await page.locator('#remember-login').uncheck();await page.getByRole('button',{name:'연결하기',exact:true}).click();await expect(page.locator('#message-input')).toBeVisible();return page;}
   async function floating(id){const created=app.waitForEvent('window');await main.evaluate(id=>window.messenger.openFloatingChat(id),id);const page=await created;await expect(page.locator('#message-input')).toBeVisible();return page;}
-  async function globalDialog(page=main){if(page===main){await page.locator('#nav-settings').click();await page.locator('#all-chat-theme').click();}else{await page.locator('#room-theme').click();await page.locator('[data-theme-scope=all]').click();}await expect(page.locator('#theme-title')).toHaveText('전체 대화창 꾸미기');}
+  async function globalDialog(page=main){if(page===main){await page.locator('#nav-settings').click();await page.locator('#all-chat-theme').click();}else{await page.locator('#chat-more').click();await page.locator('#room-theme').click();await page.locator('[data-theme-scope=all]').click();}await expect(page.locator('#theme-title')).toHaveText('전체 대화창 꾸미기');}
   async function closeSettings(page=main){if(await page.locator('#settings-dialog').evaluate(el=>el.open))await page.locator('#settings-close').click();}
   const background=(page,color)=>expect(page.locator('#chat-pane')).toHaveCSS('background-color',color);
   let main;
   try{
     app=await launch();main=await login();
     await main.locator('#message-input').fill('아직 전송하지 않은 초안');
-    await main.locator('#room-theme').click();await main.locator('[data-theme-preset=로즈]').click();await main.locator('#theme-form').getByRole('button',{name:'테마 저장',exact:true}).click();
+    await main.locator('#chat-more').click();await main.locator('#room-theme').click();await main.locator('[data-theme-preset=로즈]').click();await main.locator('#theme-form').getByRole('button',{name:'테마 저장',exact:true}).click();
     await background(main,'rgb(246, 233, 237)');
     const first=await floating(rooms[0].id),second=await floating(rooms[1].id);await first.locator('#message-input').fill('별도 창의 초안');
     await background(first,'rgb(246, 233, 237)');
@@ -51,13 +51,13 @@ const rooms=['c','d','e'].map((letter,i)=>({id:letter.repeat(26),name:'room-'+i,
     assert.equal(await main.locator('#message-input').inputValue(),'아직 전송하지 않은 초안');assert.equal(await first.locator('#message-input').inputValue(),'별도 창의 초안');
     const third=await floating(rooms[2].id);await background(third,'rgb(32, 48, 68)');
     await main.screenshot({path:path.join(root,'test-results/global-theme-applied.png')});
-    await main.locator('#room-theme').click();await main.locator('#theme-form [name=background]').fill('#445566');await main.getByRole('button',{name:'테마 저장',exact:true}).click();await background(first,'rgb(68, 85, 102)');await background(second,'rgb(32, 48, 68)');
+    await main.locator('#chat-more').click();await main.locator('#room-theme').click();await main.locator('#theme-form [name=background]').fill('#445566');await main.getByRole('button',{name:'테마 저장',exact:true}).click();await background(first,'rgb(68, 85, 102)');await background(second,'rgb(32, 48, 68)');
     await globalDialog(second);await second.locator('[data-theme-preset=라벤더]').click();await second.locator('#theme-replace').uncheck();await second.getByRole('button',{name:'모든 대화창에 적용',exact:true}).click();
     await background(main,'rgb(68, 85, 102)');await background(first,'rgb(68, 85, 102)');await background(third,'rgb(238, 233, 247)');
-    await main.locator('#room-theme').click();await main.locator('#theme-reset').click();await background(main,'rgb(238, 233, 247)');await background(first,'rgb(238, 233, 247)');
+    await main.locator('#chat-more').click();await main.locator('#room-theme').click();await main.locator('#theme-reset').click();await background(main,'rgb(238, 233, 247)');await background(first,'rgb(238, 233, 247)');
     const saved=await main.evaluate(()=>window.messenger.getPersonalSettings());assert.equal(saved.globalTheme.background,'#eee9f7');assert.deepEqual(saved.roomThemes,{});
     await app.close();app=null;app=await launch();main=await login();await background(main,'rgb(238, 233, 247)');
-    await globalDialog();await main.locator('#theme-reset').click();await closeSettings();await background(main,'rgb(232, 238, 243)');
+    await globalDialog();await main.locator('#theme-reset').click();await closeSettings();await background(main,'rgb(246, 244, 252)');
     const reset=await main.evaluate(()=>window.messenger.getPersonalSettings());assert.equal(reset.globalTheme,null);assert.deepEqual(reset.roomThemes,{});
     console.log('PASS: global-theme UI, preview cancel, existing override replacement, main/floating live sync, new-window inheritance, draft preservation, opt-in room exceptions, restart persistence and reset');
   }finally{if(app)await app.close();for(const socket of sockets.clients)socket.terminate();await new Promise(resolve=>sockets.close(resolve));server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

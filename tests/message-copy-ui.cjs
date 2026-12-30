@@ -120,6 +120,8 @@ async function expectHighlight(page, app, text, darkHighlight) {
     await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
     await dragWord(page, bubble(plain), '복사할문구');
     await expect.poll(selection).toBe('복사할문구');
+    await expectHighlight(page, app, bubble(plain), false);
+    await page.evaluate(() => document.getElementById('chat-pane').style.setProperty('--accent', '#c9b7ff'));
     await expectHighlight(page, app, bubble(plain), true);
     await expect(page.locator('#message-copy-selection')).toHaveCount(0);
     await page.evaluate(() => document.addEventListener('copy', event => {

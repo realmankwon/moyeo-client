@@ -7,9 +7,13 @@ let chatResizeCleanup = () => {};
 document.body.classList.toggle('floating',isFloating);
 api?.onAccountLogout(()=>logout());
 api?.onAccountCleared(()=>logout(true));
-const state = { demo: false, me: null, channels: [], users: {}, posts: [], selected: null, filter: 'all', search: '', settings: { name: '모여', accent: '#fee34a', chatBackground: '#e8eef3' }, drafts: {}, previews: {}, unread: {}, polling: false, generation: 0, hasMore: true };
+const state = { demo: false, me: null, channels: [], users: {}, posts: [], selected: null, filter: 'all', search: '', settings: { name: '모여', accent: '#7252e1', chatBackground: '#f6f4fc' }, drafts: {}, previews: {}, unread: {}, polling: false, generation: 0, hasMore: true };
 Object.assign(state, { teams: {}, favorites: new Set(), favoritePending: new Set(), favoritesReady: false, ready: false });
 const icons = {
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  more: '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></g>',
+  gallery: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="15.5" cy="8" r="1.5"/><path d="m3 17 6-6 10 10m-5-5 3.5-3.5L21 16"/>',
+  pin: '<path d="m13 2 9 9m-8-8-5 5-4 1-1 2 9 9 2-1 1-4 5-5M9 15l-7 7"/>',
   chat: '<path d="M20 11a8 8 0 0 1-8 8H8l-5 3 1-6a8 8 0 1 1 16-5Z"/>',
   people: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m2-15a3 3 0 0 1 0 6m2 9v-2a6 6 0 0 0-2-4"/>',
   settings: '<path d="m10 3-1 3-3 1-3 3 2 2-1 4 3 3 3-1 2 3 4-1 1-3 3-2-1-4 1-3-3-2-3 1-2-2Z"/><circle cx="12" cy="12" r="3"/>',
@@ -53,7 +57,7 @@ const clock = value => value ? new Date(value).toLocaleTimeString('ko-KR', { hou
 let toastTimer;
 function toast(message) { const el = $('#toast'); el.textContent = message; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 4500); }
 const themeQuery = matchMedia('(prefers-color-scheme: dark)');
-const DEFAULT_CHAT_BACKGROUND = '#e8eef3';
+const DEFAULT_CHAT_BACKGROUND = '#f6f4fc';
 function activeTheme() { const choice = state.settings.theme || 'system'; return choice === 'system' ? (themeQuery.matches ? 'dark' : 'light') : choice; }
 async function setTheme(choice) {
   try { state.settings = api ? await api.saveSettings({ theme: choice }) : { ...state.settings, theme: choice }; }
@@ -70,14 +74,15 @@ api?.onTheme?.(theme => { state.settings.theme = theme; applySettings(); });
 function applySettings() {
   const dark = activeTheme() === 'dark';
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.documentElement.style.setProperty('--accent', state.settings.accent);
+  const accent = dark && state.settings.accent.toLowerCase() === '#7252e1' ? '#c9b7ff' : state.settings.accent;
+  document.documentElement.style.setProperty('--accent', accent);
   // A chat background the user never changed follows the theme; a chosen color is kept as is.
-  document.documentElement.style.setProperty('--chat-background', dark && String(state.settings.chatBackground).toLowerCase() === DEFAULT_CHAT_BACKGROUND ? '#14161a' : state.settings.chatBackground);
+  document.documentElement.style.setProperty('--chat-background', dark && String(state.settings.chatBackground).toLowerCase() === DEFAULT_CHAT_BACKGROUND ? '#191821' : state.settings.chatBackground);
   paintThemeToggle();
   if (typeof personal !== 'undefined' && $('#chat-pane')) personal.apply();
-  const hex = state.settings.accent.slice(1);
+  const hex = accent.slice(1);
   const rgb = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
-  document.documentElement.style.setProperty('--accent-ink', (rgb[0] * .299 + rgb[1] * .587 + rgb[2] * .114) > 150 ? '#302b16' : '#ffffff');
+  document.documentElement.style.setProperty('--accent-ink', (rgb[0] * .299 + rgb[1] * .587 + rgb[2] * .114) > 150 ? '#21143e' : '#ffffff');
   document.title = `${state.settings.name} · Mattermost`;
 }
 function renderLogin() {
@@ -240,7 +245,6 @@ function renderShell() {
   $('#theme-toggle').onclick = () => setTheme(activeTheme() === 'dark' ? 'light' : 'dark'); paintThemeToggle();
   $('#nav-settings').onclick = openSettings;
   $('#new-chat').onclick = $('#nav-people').onclick = openPeople;
-  $('#nav-chats').onclick = () => $('#channel-search').focus();
   $('#logout').onclick = logout;
   $('#channel-search').oninput = event => { state.search = event.target.value; renderChannelList(); };
   document.querySelectorAll('[data-filter]').forEach(button => button.onclick = () => {
@@ -249,11 +253,13 @@ function renderShell() {
     renderChannelList();
   });
   rooms.mountShell();
+  if (!isFloating) chatLayout.mountRail();
   renderChannelList(); renderChat(); incoming.render();
 }
 let channelListView = '';
 function renderChannelList() {
   const list = $('#channel-list'); if (!list) return;
+  if (!isFloating) chatLayout.renderRail();
   const view = JSON.stringify([state.generation, state.filter, state.search]);
   const oldTop = view === channelListView ? list.scrollTop : 0;
   channelListView = view;
@@ -337,7 +343,7 @@ function renderChat() {
   chatResizeCleanup();
   chatResizeCleanup = () => {};
   const channel = state.channels.find(c => c.id === state.selected);
-  if (!channel) { $('#chat-pane').innerHTML = `<div class="empty-pane"><div><span class="brandmark">${imageOrIcon('logo', 'chat')}</span><h2>이야기가 모이는 곳</h2><p>왼쪽에서 대화를 선택하거나<br>새 개인 대화를 시작해 보세요.</p></div></div>`; return; }
+  if (!channel) { media.closePanel(); $('#chat-pane').innerHTML = `<div class="empty-pane"><div><span class="brandmark">${imageOrIcon('logo', 'chat')}</span><h2>이야기가 모이는 곳</h2><p>왼쪽에서 대화를 선택하거나<br>새 개인 대화를 시작해 보세요.</p></div></div>`; return; }
   const name = channelName(channel);
   $('#chat-pane').innerHTML = `<header class="chat-header">${avatar(name, state.channels.indexOf(channel), true)}<div><h2>${channel.type==='D'?userStatus.name(state.users[directUserId(channel)]):esc(name)}</h2><p>${esc(channel.header || (channel.type === 'D' ? '개인 대화' : channel.type === 'G' ? '그룹 대화' : '팀 채널'))}</p></div><div class="header-actions"><button class="icon-btn" id="refresh" aria-label="대화 새로고침" title="새로고침">${icon('refresh')}</button></div></header>${state.demo ? '<div class="demo-banner">데모 모드입니다. 메시지는 이 화면에서만 보관됩니다.</div>' : ''}<div class="messages" id="messages" aria-label="메시지 목록"></div><form class="composer-wrap" id="composer"><textarea id="message-input" aria-label="메시지 입력" maxlength="16000" placeholder="메시지를 입력하세요"></textarea><div class="composer-bottom"><button class="icon-btn" id="emoji" type="button" title="웃는 이모지 추가" aria-label="웃는 이모지 추가">${icon('smile')}</button><span class="hint">Enter로 전송 · Shift + Enter로 줄바꿈</span><button class="primary send-btn" id="send" type="submit">전송</button></div></form>`;
   $('.header-actions').insertAdjacentHTML('afterbegin', `<button class="secondary library-open" id="open-library" title="사진·동영상·파일 모아보기">사진·파일</button>`);
@@ -350,6 +356,8 @@ function renderChat() {
   $('#room-theme').onclick = personal.openTheme;
   messagePins.mount();
   rooms.mountHeader(channel);
+  chatLayout.mountHeader();
+  media.mountPanel(channel.id);
   personal.apply();
   messageNavigation.paint();
   $('#open-library').onclick = media.openLibrary;
@@ -539,7 +547,7 @@ function openSettings() {
   };
   $('#reset-settings').onclick = async () => {
     try {
-      state.settings = api ? await api.saveSettings({ reset: true }) : { name: '모여', accent: '#fee34a', chatBackground: '#e8eef3' };
+      state.settings = api ? await api.saveSettings({ reset: true }) : { name: '모여', accent: '#7252e1', chatBackground: '#f6f4fc' };
       applySettings(); dialog.close(); if (state.me) renderShell(); else renderLogin(); toast('기본 설정으로 되돌렸습니다.');
     } catch (error) { toast(error.message); }
   };
@@ -637,5 +645,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 // Dialogs and picker handlers consume Escape before the chat window shortcut.
 document.addEventListener('keydown',event=>{
   if(event.key!=='Escape'||event.defaultPrevented||event.isComposing||event.repeat||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey||!state.me||!state.selected||document.querySelector('dialog[open]'))return;
+  if ($('#chat-more-menu:popover-open')) return;
+  if ($('#chat-media-panel')) { event.preventDefault(); media.closePanel(true); return; }
   event.preventDefault();api.closeChatWindow().catch(error=>toast(error.message));
 });

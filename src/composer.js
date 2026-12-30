@@ -92,12 +92,26 @@ const composer = (() => {
   }
   function mount(channel) {
     const form = $('#composer');
+    const input = $('#message-input'), row = $('.composer-bottom', form);
     const tools = [['bold', '굵게', '<b>B</b>'], ['italic', '기울임', '<i>I</i>'], ['strike', '취소선', '<s>S</s>'], ['code', '인라인 코드', '&lt;/&gt;'], ['codeblock', '코드 블록', '{ }'], ['quote', '인용문', '❞'], ['list', '글머리 목록', '≡'], ['link', '링크', '↗']];
-    form.insertAdjacentHTML('afterbegin', `<div class="format-toolbar" role="toolbar" aria-label="텍스트 효과">${tools.map(([key, label, content]) => `<button type="button" class="format-button" data-format="${key}" aria-label="${label}" title="${label}">${content}</button>`).join('')}<button type="button" class="preview-toggle" id="preview-toggle" aria-pressed="false">미리보기</button></div><div class="queued-files" id="queued-files"></div>`);
-    $('#message-input').insertAdjacentHTML('afterend', '<div class="composer-preview rich-text" id="composer-preview" hidden></div>');
-    $('.composer-bottom').insertAdjacentHTML('afterbegin', `<button type="button" class="icon-btn" id="attach-files" title="파일 첨부" aria-label="파일 첨부">${icon('attach')}</button>`);
+    form.insertAdjacentHTML('afterbegin', `<div class="format-toolbar" id="format-toolbar" role="toolbar" aria-label="텍스트 효과" hidden>${tools.map(([key, label, content]) => `<button type="button" class="format-button" data-format="${key}" aria-label="${label}" title="${label}">${content}</button>`).join('')}<button type="button" class="preview-toggle" id="preview-toggle" aria-pressed="false">미리보기</button></div><div class="queued-files" id="queued-files"></div>`);
+    row.prepend(input);
+    input.rows = 1;
+    input.title = $('.hint', row).textContent;
+    input.insertAdjacentHTML('beforebegin', `<button type="button" class="icon-btn" id="attach-files" title="파일 첨부" aria-label="파일 첨부">${icon('plus')}</button>`);
+    input.insertAdjacentHTML('afterend', '<div class="composer-preview rich-text" id="composer-preview" hidden></div><button type="button" class="icon-btn" id="format-toggle" title="서식 도구" aria-label="서식 도구" aria-expanded="false" aria-controls="format-toolbar">Aa</button>');
+    $('#send').innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4M5 11l7-7 7 7"/></svg>';
+    $('#send').setAttribute('aria-label', '전송');
     form.insertAdjacentHTML('beforeend', '<div class="send-status" id="send-status" role="status" aria-live="polite"></div><div id="emoji-panel" class="emoji-panel" role="dialog" aria-label="이모지 선택기" hidden></div>');
     form.querySelectorAll('[data-format]').forEach(button => button.onclick = () => applyFormat(button.dataset.format));
+    const toolbar = $('#format-toolbar'), formatToggle = $('#format-toggle');
+    formatToggle.onclick = event => {
+      toolbar.hidden = !toolbar.hidden;
+      formatToggle.setAttribute('aria-expanded', String(!toolbar.hidden));
+      if (toolbar.hidden && input.hidden) $('#preview-toggle').click();
+      if (!toolbar.hidden && event.detail === 0) $('button', toolbar).focus();
+      else input.focus();
+    };
     $('#attach-files').onclick = () => choose();
     $('#emoji').title = '이모지 선택'; $('#emoji').setAttribute('aria-label', '이모지 선택');
     $('#emoji').onclick = () => { const panel = $('#emoji-panel'); panel.hidden = !panel.hidden; if (!panel.hidden) { emojiQuery = ''; emojiCategory = 'smile'; renderPicker(); load(); $('#emoji-search')?.focus(); } };
@@ -107,7 +121,6 @@ const composer = (() => {
       preview.innerHTML = format($('#message-input').value) || '<span class="muted">메시지를 입력하면 텍스트 효과를 확인할 수 있어요.</span>';
       if (!active) $('#message-input').focus();
     };
-    const input = $('#message-input');
     const finishComposition = event => {
       composingInputs.delete(input);
       const enter = composingEnter.get(input);
@@ -152,6 +165,9 @@ const composer = (() => {
     pane.ondrop = event => { event.preventDefault(); pane.classList.remove('drag-active'); attachBrowserFiles([...event.dataTransfer.files]); };
     restoreFailedDraft(channel);
     update(channel); load(); messageActions.mount(channel); slashCommands.mount(channel);
+    // Team selection is required for some slash commands even while formatting is collapsed.
+    const teamPicker = $('#command-team-picker', form);
+    if (teamPicker) row.before(teamPicker);
   }
   function update(channel = state.selected, label = '') {
     if (channel !== state.selected || !$('#queued-files')) return;
@@ -159,7 +175,8 @@ const composer = (() => {
     $('#queued-files').innerHTML = items.map((item, index) => `<div class="queued-file"><span>📎</span><span class="queued-name">${esc(item.name)}<small>${item.id ? '업로드 완료' : '전송 대기'} · ${Math.max(1, Math.round(item.size / 1024))} KB</small></span><button type="button" data-remove-file="${index}" aria-label="${esc(item.name)} 첨부 취소" ${busy.has(channel) ? 'disabled' : ''}>×</button></div>`).join('');
     document.querySelectorAll('[data-remove-file]').forEach(button => button.onclick = () => { const [item] = items.splice(Number(button.dataset.removeFile), 1); if (item?.key) api?.discardAttachment(item.key).catch(() => {}); update(); });
     $('#attach-files').disabled = busy.has(channel);
-    $('#send').textContent = busy.has(channel) ? '전송 중…' : '전송';
+    $('#send').title = busy.has(channel) ? '전송 중…' : '전송 (Enter)';
+    $('#send').setAttribute('aria-busy', String(busy.has(channel)));
     $('#send-status').textContent = label;
   }
   async function choose(options = {}) {
@@ -288,6 +305,7 @@ const composer = (() => {
     if (!state.demo && message === '/' && !items.length) return;
     if (command && items.length) { update(channel, '명령어를 실행하려면 대기 중인 첨부 파일을 먼저 빼 주세요.'); return; }
     const reply = messageActions.hold(channel);
+    if (input.hidden) $('#preview-toggle').click();
     input.value = ''; delete state.drafts[channel]; $('#composer-preview').innerHTML = '';
     attachments.set(channel, list(channel).filter(item => !items.includes(item)));
     if (typeof mentions !== 'undefined') mentions.reset();

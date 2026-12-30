@@ -43,10 +43,10 @@ const client = new MattermostClient();
 const page = pathToFileURL(path.join(__dirname, '../src/index.html')).href;
 const chatWindows = new ChatWindows(electron,client,page);
 let win, desktop;
-const defaults = { name: '모여', accent: '#fee34a', chatBackground: '#e8eef3', logo: '', chatIcon: '', peopleIcon: '', settingsIcon: '', soundEnabled: true, autoLogin: true, theme: 'system' };
+const defaults = { name: '모여', accent: '#7252e1', chatBackground: '#f6f4fc', logo: '', chatIcon: '', peopleIcon: '', settingsIcon: '', soundEnabled: true, autoLogin: true, theme: 'system' };
 const themeSource = value => ['light', 'dark'].includes(value) ? value : 'system';
 // The native window color shows during load and resize, so it follows the theme too.
-const paintWindows = () => { const color = electron.nativeTheme.shouldUseDarkColors ? '#1c1f25' : '#f8f9fb'; for (const item of BrowserWindow.getAllWindows()) if (!item.isDestroyed()) item.setBackgroundColor(color); };
+const paintWindows = () => { const color = electron.nativeTheme.shouldUseDarkColors ? '#201f2a' : '#f6f4fc'; for (const item of BrowserWindow.getAllWindows()) if (!item.isDestroyed()) item.setBackgroundColor(color); };
 app.whenReady().then(() => { electron.nativeTheme.on('updated', paintWindows); paintWindows(); });
 app.on('browser-window-created', () => { if (app.isReady()) setImmediate(paintWindows); });
 app.on('second-instance', (_event, argv) => { if (process.platform === 'win32' && argv.includes('--quit-for-install')) app.quit(); else desktop?.show(); });
@@ -57,7 +57,15 @@ function handle(name, fn) {
   });
 }
 async function readSettings() {
-  try { return { ...defaults, ...JSON.parse(await fs.readFile(path.join(app.getPath('userData'), 'appearance.json'), 'utf8')) }; }
+  try {
+    const saved = JSON.parse(await fs.readFile(path.join(app.getPath('userData'), 'appearance.json'), 'utf8'));
+    // Treat the previous unmodified pair as the default, keeping custom branding intact.
+    if (saved.accent === '#fee34a' && saved.chatBackground === '#e8eef3') {
+      delete saved.accent;
+      delete saved.chatBackground;
+    }
+    return { ...defaults, ...saved };
+  }
   catch { return { ...defaults }; }
 }
 if (singleInstance) app.whenReady().then(async () => {

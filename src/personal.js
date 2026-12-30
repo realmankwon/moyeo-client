@@ -18,7 +18,15 @@ const personal = (() => {
   }
   const get = field => data[field];
   function toggle(field, value) { const epoch = state.generation; const task = toggleQueue.catch(() => {}).then(async () => { if (epoch !== state.generation) return; const values = data[field]; await save(field, values.includes(value) ? values.filter(item => item !== value) : [value, ...values]); }); toggleQueue = task; return task; }
-  const base = () => ({ background: state.settings.chatBackground, accent: state.settings.accent, selfText: getComputedStyle(document.documentElement).getPropertyValue('--accent-ink').trim() || '#302b16', ...(typeof activeTheme === 'function' && activeTheme() === 'dark' ? { background: String(state.settings.chatBackground).toLowerCase() === '#e8eef3' ? '#14161a' : state.settings.chatBackground, otherBubble: '#262a31', otherText: '#e8ebf0', surface: '#1c1f25', text: '#e8ebf0' } : { otherBubble: '#ffffff', otherText: '#252a33', surface: '#ffffff', text: '#252a33' }), fontSize: 13, pattern: 'none' });
+  const base = () => {
+    const styles = getComputedStyle(document.documentElement);
+    const color = name => styles.getPropertyValue(name).trim();
+    return {
+      background: color('--chat-background'), accent: color('--accent'), selfText: color('--accent-ink'),
+      otherBubble: color('--lilac-bubble'), otherText: color('--ink'),
+      surface: color('--surface'), text: color('--ink'), fontSize: 14, pattern: 'none'
+    };
+  };
   function apply(override) {
     const pane = $('#chat-pane'); if (!pane) return;
     const theme = override || data.roomThemes[state.selected] || data.globalTheme;
@@ -29,9 +37,13 @@ const personal = (() => {
     // so switching light/dark never leaves a white room in dark mode or a black one in light mode.
     // Only a room whose surfaces were really customized keeps its own colors in both modes.
     const same = (value, ...defaults) => defaults.some(item => String(value || '').toLowerCase() === String(item).toLowerCase());
-    const stock = same(theme.background, state.settings.chatBackground, '#e8eef3', '#14161a') && same(theme.otherBubble, '#ffffff', '#262a31') && same(theme.otherText, '#252a33', '#e8ebf0') && same(theme.surface, '#ffffff', '#1c1f25') && same(theme.text, '#252a33', '#e8ebf0');
+    const stock = same(theme.background, state.settings.chatBackground, '#e8eef3', '#14161a', '#f6f4fc', '#191821')
+      && same(theme.otherBubble, '#ffffff', '#262a31', '#2c2a39') && same(theme.otherText, '#252a33', '#e8ebf0', '#242134', '#f1eff9')
+      && same(theme.surface, '#ffffff', '#1c1f25', '#201f2a') && same(theme.text, '#252a33', '#e8ebf0', '#242134', '#f1eff9');
+    const stockAccent = stock && [['#fee34a', '#302b16'], ['#7252e1', '#ffffff'], ['#c9b7ff', '#21143e']]
+      .some(([accent, ink]) => same(theme.accent, accent) && same(theme.selfText, ink));
     const surfaces = stock ? {} : { '--chat-background': theme.background, '--bubble-bg': theme.otherBubble, '--bubble-ink': theme.otherText, '--pane-surface': theme.surface, '--pane-ink': theme.text };
-    for (const [name, value] of Object.entries({ ...surfaces, '--accent': theme.accent, '--accent-ink': theme.selfText, '--message-size': `${theme.fontSize}px` })) pane.style.setProperty(name, value);
+    for (const [name, value] of Object.entries({ ...surfaces, ...(stockAccent ? {} : { '--accent': theme.accent, '--accent-ink': theme.selfText }), '--message-size': `${theme.fontSize}px` })) pane.style.setProperty(name, value);
     if (theme.pattern === 'dots') { pane.style.backgroundImage = 'radial-gradient(#8390a530 1px, transparent 1px)'; pane.style.backgroundSize = '16px 16px'; }
   }
   async function storeTheme(room, theme, all, replaceRooms) {
@@ -51,7 +63,15 @@ const personal = (() => {
     const all = scope === 'all', room = state.selected, epoch = state.generation, dialog = $('#theme-dialog');
     const saved = all ? data.globalTheme : data.roomThemes[room];
     let draft = { ...base(), ...data.globalTheme, ...saved }, busy = false;
-    const presets = { 기본: base(), 민트: { ...base(), background: '#e3efea', accent: '#7bc6a2' }, 라벤더: { ...base(), background: '#eee9f7', accent: '#cab9eb' }, 로즈: { ...base(), background: '#f6e9ed', accent: '#efb6c7' }, 밤: { ...base(), background: '#1a2431', accent: '#758fc6', selfText: '#ffffff', otherBubble: '#2c3a4d', otherText: '#e8eef7', surface: '#222f40', text: '#e8eef7' } };
+    const current = base();
+    const pastel = { ...current, selfText: '#242134', otherBubble: '#ffffff', otherText: '#242134', surface: '#ffffff', text: '#242134' };
+    const presets = {
+      기본: current,
+      민트: { ...pastel, background: '#e3efea', accent: '#7bc6a2' },
+      라벤더: { ...pastel, background: '#eee9f7', accent: '#cab9eb' },
+      로즈: { ...pastel, background: '#f6e9ed', accent: '#efb6c7' },
+      밤: { ...current, background: '#1a2431', accent: '#758fc6', selfText: '#ffffff', otherBubble: '#2c3a4d', otherText: '#e8eef7', surface: '#222f40', text: '#e8eef7' }
+    };
     const fields = [['background', '채팅 배경'], ['accent', '내 말풍선'], ['selfText', '내 글자색'], ['otherBubble', '상대 말풍선'], ['otherText', '상대 글자색'], ['surface', '입력창·헤더'], ['text', '헤더 글자색']];
     dialog.innerHTML = `<form id="theme-form"><div class="dialog-head"><h2 id="theme-title">${all ? '전체 대화창 꾸미기' : '대화방 꾸미기'}</h2><button type="button" id="theme-close" class="icon-btn" aria-label="테마 닫기">${icon('close')}</button></div><div class="theme-scope" role="group" aria-label="테마 적용 범위">${room ? `<button type="button" data-theme-scope="room" aria-pressed="${!all}">이 대화방</button>` : ''}<button type="button" data-theme-scope="all" aria-pressed="${all}">전체 대화창</button></div><p class="dialog-intro">${all ? '현재 계정의 모든 채널·개인 대화·별도 대화창에 적용합니다.' : esc(channelName(state.channels.find(c => c.id === room)))}<br>이 PC의 내 화면에만 적용됩니다.</p><div class="theme-presets">${Object.entries(presets).map(([name, theme]) => `<button type="button" data-theme-preset="${name}" aria-label="${name} 테마"><span style="background:${theme.background};border-color:${theme.accent}"></span>${name}</button>`).join('')}</div><div class="theme-colors">${fields.map(([key, name]) => `<label>${name}<input type="color" name="${key}" value="${draft[key]}"></label>`).join('')}</div><div class="theme-options"><label>글자 크기<select name="fontSize">${[12,13,14,15,16,18,20].map(n => `<option ${n === draft.fontSize ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label>배경 무늬<select name="pattern"><option value="none" ${draft.pattern === 'none' ? 'selected' : ''}>없음</option><option value="dots" ${draft.pattern === 'dots' ? 'selected' : ''}>도트</option></select></label></div>${all ? '<label class="theme-replace"><input type="checkbox" id="theme-replace" checked><span>대화방별로 지정한 테마도 함께 변경<small>켜두면 모든 대화창을 같은 테마로 맞춥니다.</small></span></label>' : ''}<p class="theme-preview-note">색상을 고르면 현재 창에서 미리 볼 수 있습니다.</p><div class="theme-sample"><span>이렇게 보입니다</span><span>${all ? '모든 대화를 원하는 색으로 ✨' : '우리 대화방에 맞게 ✨'}</span></div><div class="dialog-footer"><button type="button" id="theme-reset" class="text-btn">${all ? '전체 기본값으로' : '전체 테마 따르기'}</button><button class="primary" type="submit">${all ? '모든 대화창에 적용' : '테마 저장'}</button></div><p id="theme-error" class="error" role="alert"></p></form>`;
     const sync = () => { const values = new FormData($('#theme-form')); draft = Object.fromEntries(fields.map(([key]) => [key, values.get(key)])); draft.fontSize = Number(values.get('fontSize')); draft.pattern = values.get('pattern'); apply(draft); const sample = $('.theme-sample'); sample.style.background = draft.background; sample.firstElementChild.style.background = draft.otherBubble; sample.firstElementChild.style.color = draft.otherText; sample.lastElementChild.style.background = draft.accent; sample.lastElementChild.style.color = draft.selfText; sample.style.fontSize = `${draft.fontSize}px`; };
