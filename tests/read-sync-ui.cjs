@@ -41,6 +41,7 @@ const root=path.resolve(__dirname,'..'),me='a'.repeat(26),other='b'.repeat(26),t
    await app.evaluate(({safeStorage,Tray,BrowserWindow})=>{safeStorage.isAsyncEncryptionAvailable=async()=>true;safeStorage.encryptStringAsync=async text=>Buffer.from('fixture:'+text);safeStorage.decryptStringAsync=async value=>({result:value.toString().slice(8),shouldReEncrypt:false});Tray.prototype.displayBalloon=function(){};const win=BrowserWindow.getAllWindows()[0];win.isFocused=()=>win.isVisible()&&!win.isMinimized();});
    page.setDefaultTimeout(15000);await page.evaluate(()=>{HTMLMediaElement.prototype.play=()=>Promise.resolve();});
    await page.locator('[name=server]').fill('127.0.0.1:'+server.address().port);await page.locator('[name=login]').fill(name);await page.locator('[name=password]').fill('fixture');await page.getByRole('button',{name:'연결하기',exact:true}).click();await expect(page.locator('.chat-header h2')).toHaveText('대기 방');
+   await page.locator('#nav-chats').click();
    await expect.poll(()=>page.evaluate(()=>realtime.isConnected())).toBe(true);devices.push({app,page});
   }
   const [a,b]=devices;

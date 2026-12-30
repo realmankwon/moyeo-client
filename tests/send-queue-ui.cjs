@@ -94,6 +94,7 @@ const root=path.resolve(__dirname,'..'),id=letter=>letter.repeat(26),me=id('a'),
   app=await electron.launch({args:[root,'--user-data-dir='+profile],env,timeout:30000});const page=await app.firstWindow();page.setDefaultTimeout(15000);
   await app.evaluate(({safeStorage,Tray})=>{safeStorage.isAsyncEncryptionAvailable=async()=>true;safeStorage.encryptStringAsync=async text=>Buffer.from('fixture:'+text);safeStorage.decryptStringAsync=async value=>({result:value.toString().slice(8),shouldReEncrypt:false});Tray.prototype.displayBalloon=function(){};});
   await page.locator('[name=server]').fill('127.0.0.1:'+server.address().port);await page.locator('[name=login]').fill('tester');await page.locator('[name=password]').fill('fixture');await page.getByRole('button',{name:'연결하기',exact:true}).click();
+  await page.locator('#nav-chats').click();
   await expect(page.locator('.chat-header h2')).toHaveText('홈');
   const input=page.locator('#message-input'),bubbles=page.locator('.message.self .bubble');await input.click();
   const burst=async words=>{for(const word of words){await page.keyboard.type(word,{delay:10});await page.keyboard.press('Enter');}};

@@ -1,5 +1,98 @@
 const chatLayout = (() => {
   const updated = new WeakMap();
+  const railContents = new WeakMap();
+
+  function mountRail() {
+    const shell = $('.shell'), toggle = $('#nav-chats'), nav = $('.rail-nav');
+    const list = $('.conversation-list');
+    toggle.innerHTML = imageOrIcon('chatIcon', 'menu');
+    toggle.setAttribute('aria-controls', list.id);
+    toggle.classList.remove('active');
+    nav.before(toggle);
+    toggle.insertAdjacentHTML('afterend', '<nav class="quick-rooms" aria-label="채팅방 바로가기"></nav><button class="icon-btn" id="quick-new" title="새 대화" aria-label="새 대화">' + icon('plus') + '</button>');
+    $('#quick-new').onclick = openPeople;
+    for (const button of shell.querySelectorAll('.nav-button:not(#nav-chats)')) {
+      button.setAttribute('aria-label', button.textContent.trim() || button.title);
+    }
+    function expand(open) {
+      shell.classList.toggle('list-collapsed', !open);
+      list.inert = !open;
+      toggle.title = open ? '채팅방 목록 접기' : '채팅방 목록 펼치기';
+      toggle.setAttribute('aria-label', toggle.title);
+      toggle.setAttribute('aria-expanded', String(open));
+      updated.get($('#chat-width-resize'))?.();
+      renderRail();
+    }
+    let expanded = false;
+    try { expanded = localStorage.getItem('moyeo.listExpanded') === 'true'; } catch {}
+    expand(expanded);
+    toggle.onclick = () => {
+      const open = shell.classList.contains('list-collapsed');
+      expand(open);
+      try { localStorage.setItem('moyeo.listExpanded', String(open)); } catch {}
+    };
+    $('.quick-rooms').onclick = event => {
+      const room = event.target.closest('[data-quick-room]');
+      if (room && state.selected !== room.dataset.quickRoom) selectChannel(room.dataset.quickRoom);
+    };
+  }
+
+  function renderRail() {
+    const rail = $('.quick-rooms');
+    if (!rail || !$('.shell').classList.contains('list-collapsed')) return;
+    const active = state.channels.find(c => c.id === state.selected);
+    const favorites = [], unread = [], recent = [];
+    for (const channel of state.channels) {
+      const id = channel.id;
+      if (state.favorites.has(id)) favorites.push(channel);
+      else if (state.unread[id] || unreads.any(id)) unread.push(channel);
+      else recent.push(channel);
+    }
+    const shortcuts = [...favorites, ...unread, ...recent].slice(0, 12);
+    if (active && !shortcuts.includes(active)) shortcuts[shortcuts.length - 1] = active;
+    const html = shortcuts.map(channel => {
+      const id = channel.id, dm = channel.type === 'D' && state.users[directUserId(channel)];
+      const name = channelName(channel), team = state.teams[channel.team_id]?.display_name;
+      const counts = unreads.counts(id);
+      const count = Math.max(counts.count, counts.mentions, Number(state.unread[id]) || 0);
+      const label = [name, team, count && '안 읽음 ' + count + '개'].filter(Boolean).join(' · ');
+      const initial = [...name.replace(/^[#@\s]+/, '')][0] || '#';
+      const image = dm?.avatar_url ? '<img src="' + esc(dm.avatar_url) + '" alt="" data-avatar="' + esc(dm.id) + '">' : '';
+      return '<button type="button" data-quick-room="' + esc(id) + '" aria-pressed="' + (state.selected === id) +
+        '" aria-label="' + esc(label) + '" title="' + esc(label) + '" class="quick-room' + (dm ? ' quick-person' : '') + '">' +
+        esc(initial) + image + (count ? '<span class="quick-count">' + (count > 99 ? '99+' : count) + '</span>' : '') + '</button>';
+    }).join('');
+    if (railContents.get(rail) === html) return;
+    const focused = rail.contains(document.activeElement) && document.activeElement.dataset.quickRoom;
+    railContents.set(rail, html);
+    rail.innerHTML = html;
+    if (focused) rail.querySelector('[data-quick-room="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
+    if (active?.id !== rail.dataset.active) {
+      rail.dataset.active = active?.id || '';
+      rail.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function mountHeader() {
+    const actions = $('.header-actions');
+    actions.insertAdjacentHTML('beforeend',
+      '<button type="button" class="icon-btn" id="chat-media-panel-toggle" aria-label="사진·파일" title="사진·파일 패널">' + icon('gallery') + '<span>사진·파일</span></button>' +
+      '<button type="button" class="icon-btn" id="chat-more" aria-label="채팅방 더보기" title="더보기" popovertarget="chat-more-menu">' + icon('more') + '</button>' +
+      '<div id="chat-more-menu" popover="auto" role="group" aria-label="채팅방 도구"></div>');
+    const menu = $('#chat-more-menu');
+    for (const id of ['open-library','open-floating','room-theme','refresh']) {
+      const button = $('#' + id);
+      if (button) menu.append(button);
+    }
+    const favorite = $('.header-favorite', actions);
+    if (favorite) menu.insertBefore(favorite, $('#refresh'));
+    if ($('#message-search')) $('#chat-more').before($('#message-search'));
+    if ($('#room-info')) $('.chat-header h2').parentElement.after($('#room-info'));
+    $('#open-library').innerHTML = icon('gallery') + '사진·파일 전체 보기';
+    menu.addEventListener('click', event => {
+      if (event.target.closest('button')) menu.hidePopover();
+    }, true);
+  }
 
   function bind(handle, { storageKey, vertical, container, property, measure, limits }) {
     let preferred = null;
@@ -94,7 +187,7 @@ const chatLayout = (() => {
       storageKey: floating ? 'moyeo.floatingComposerHeight' : 'moyeo.composerHeight',
       vertical: true, container: composer, property: '--composer-height',
       measure: () => (input.hidden ? preview : input).getBoundingClientRect().height,
-      limits: () => [50, Math.max(50, Math.min(260, Math.floor(pane.clientHeight * .4)))],
+      limits: () => [34, Math.max(34, Math.min(260, Math.floor(pane.clientHeight * .4)))],
     });
     const observer = new ResizeObserver(() => updated.get(handle)());
     observer.observe(input);
@@ -106,5 +199,5 @@ const chatLayout = (() => {
     for (const handle of document.querySelectorAll('.chat-resize')) updated.get(handle)?.();
   });
 
-  return { mountSidebar, mountComposer };
+  return { mountSidebar, mountComposer, mountRail, renderRail, mountHeader };
 })();

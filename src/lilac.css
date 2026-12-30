@@ -1,0 +1,143 @@
+/* The two palettes share geometry. Per-room colors are supplied by personal.apply(). */
+:root {
+  --rail:#e9e5fb; --surface:#ffffff; --surface-2:#f6f4fc; --surface-3:#ece7fa;
+  --ink:#242134; --ink-2:#645e76; --ink-3:#736c84; --line:#e4e1f3; --line-soft:#efebf7;
+  --lilac-text:#6241c4; --lilac-soft:#eae3ff; --lilac-bubble:#ffffff;
+  --lilac-active:#7854ed; --lilac-active-ink:#fff;
+}
+:root[data-theme="dark"] {
+  --rail:#262431; --surface:#201f2a; --surface-2:#2c2a39; --surface-3:#353145;
+  --ink:#f1eff9; --ink-2:#c4bdd4; --ink-3:#aca5ba; --line:#39364b; --line-soft:#312f3e;
+  --lilac-text:#c9b7ff; --lilac-soft:#42385d; --lilac-bubble:#2c2a39;
+  --lilac-active:#bdaafa; --lilac-active-ink:#21143e;
+}
+body {font-family:"Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Segoe UI","Noto Sans KR","Malgun Gothic",sans-serif}
+.shell {position:relative;grid-template-rows:minmax(0,1fr);background:var(--surface)}
+body:not(.floating) .shell {grid-template-columns:64px var(--conversation-width,272px) minmax(0,1fr)}
+body:not(.floating) .shell.list-collapsed {grid-template-columns:64px 0 minmax(0,1fr)}
+.shell.list-collapsed .conversation-list {min-width:0;overflow:hidden;visibility:hidden}
+.shell:not(.list-collapsed) :is(.quick-rooms,#quick-new) {display:none}
+.shell .rail {min-height:0;gap:9px;padding:13px 0;align-items:center;background:var(--rail)}
+.rail .brandmark {flex:none;width:32px;height:32px;border-radius:10px}
+.rail .brandmark img.default-brand {width:38px;height:38px}
+.rail :is(.rail-nav,.rail-bottom) {justify-items:center;gap:4px;flex:none}
+.rail .rail-nav {margin-top:2px}
+.rail .nav-button,.rail .icon-btn,.rail-bottom .icon-btn {
+  display:grid;place-items:center;flex:none;gap:0;width:36px;height:34px;border-radius:11px;
+  color:var(--ink-2);background:transparent;box-shadow:none;padding:0
+}
+.rail .nav-button span {display:none}
+.rail .nav-button :is(img,svg),.rail .icon-btn svg {height:19px;width:19px}
+.rail .nav-button:hover,.rail .icon-btn:hover,.rail #nav-chats[aria-expanded="true"] {
+  color:var(--lilac-text);background:var(--surface)
+}
+.rail-bottom>.avatar {margin-top:5px;width:32px;height:32px;border-radius:50%}
+.quick-rooms {
+  display:flex;flex-flow:column;gap:10px;align-items:center;padding:10px 0;
+  width:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;
+  border-block:1px solid color-mix(in srgb,var(--ink) 10%,transparent)
+}
+.quick-rooms:empty {display:none}
+.quick-room {
+  display:grid;place-items:center;position:relative;flex:none;
+  width:36px;height:36px;border-radius:13px;background:var(--surface);color:var(--ink-2);
+  font-size:14px;font-weight:680;padding:0;transition:background .12s ease,color .12s ease
+}
+.quick-person {border-radius:50%}
+.quick-person img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.quick-room:hover {color:var(--lilac-text);box-shadow:0 0 0 2px var(--lilac-text)}
+.quick-room[aria-pressed="true"] {background:var(--lilac-active);color:var(--lilac-active-ink)}
+.quick-room[aria-pressed="true"]::before {
+  content:"";position:absolute;left:-14px;width:4px;height:22px;border-radius:0 5px 5px 0;background:var(--lilac-active)
+}
+.quick-count {
+  position:absolute;top:-3px;right:-6px;min-width:16px;line-height:16px;
+  padding:0 4px;border-radius:10px;font-size:10px;font-weight:700;background:var(--danger);
+  color:var(--surface);box-shadow:0 0 0 2px var(--rail)
+}
+.shell .conversation-list {background:var(--surface);min-height:0}
+#chat-width-resize {right:0;width:10px}
+.list-head {padding:11px 13px 7px}
+.list-head .heading-row h1 {font-size:17px}
+.list-head .search {margin-top:9px;min-height:32px;padding:0 10px}
+.list-head .search input {padding-block:7px}
+.list-head .tabs {margin-top:7px;gap:1px;background:transparent;padding:0}
+.list-head .tabs>.tab {padding:6px 3px;font-size:12px}
+.list-head .tabs>.tab.active {color:var(--lilac-text);background:var(--lilac-soft);box-shadow:none}
+.list-section .conversation-row.is-selected {background:var(--lilac-soft)}
+.list-section .conversation-row.is-selected::before {background:var(--lilac-active)}
+.conversation-list .conversation-row .chat-row {min-height:56px;padding:8px 28px 8px 10px;gap:10px}
+.conversation-list .chat-row>.avatar {width:34px;height:34px;border-radius:12px}
+.conversation-list .chat-row>.account-avatar {border-radius:50%}
+.list-footer {padding:7px 14px}
+
+/* The full collection, pop-out window, theme and refresh live in the More popover. */
+.chat-pane {container-type:inline-size;--message-size:14px}
+.shell .chat-pane .chat-header {
+  flex:none;min-height:52px;height:52px;gap:9px;padding:0 14px;
+  background:var(--pane-surface,var(--surface));color:var(--pane-ink,var(--ink))
+}
+.chat-header>.avatar {width:30px;height:30px;flex:none;border-radius:50%}
+.chat-header>.channel-avatar {width:22px;background:transparent;color:var(--ink-2);box-shadow:none}
+.chat-header>.channel-avatar .channel-monogram {display:none}
+.chat-header>.channel-avatar .channel-type-badge {
+  position:static;width:20px;height:20px;border:0;background:transparent;color:inherit;box-shadow:none
+}
+.chat-header>.channel-avatar .channel-type-badge svg {width:19px;height:19px}
+.chat-header h2 {font-size:16px;line-height:1.3;letter-spacing:-.035em;margin:0}
+.chat-header p {line-height:1.2;max-width:52ch}
+.chat-header #room-info {flex:none;width:28px;height:28px;border-radius:9px}
+.chat-header .header-actions {gap:5px}
+.header-actions #chat-media-panel-toggle {
+  display:flex;gap:6px;align-items:center;width:auto;padding:0 9px;height:31px;
+  border-radius:9px;font-size:12px;font-weight:600;white-space:nowrap
+}
+.header-actions #chat-media-panel-toggle[aria-expanded="true"] {background:var(--lilac-soft);color:var(--lilac-text)}
+.chat-header #channel-pins {display:flex;align-items:center;gap:5px;color:var(--ink-2);background:none;padding:0 7px;font-size:12px}
+.chat-header #channel-pins:hover,.chat-header #room-info:hover {background:var(--surface-2);color:var(--lilac-text)}
+.chat-header #channel-pins svg {width:17px;height:17px;stroke-width:1.7}
+#chat-more {anchor-name:--more-trigger}
+#chat-more-menu {
+  position:fixed;position-anchor:--more-trigger;inset:auto;top:calc(anchor(bottom) + 6px);
+  right:anchor(right);margin:0;padding:5px;min-width:185px;background:var(--surface);color:var(--ink);
+  border:1px solid var(--line);border-radius:13px;box-shadow:0 8px 24px color-mix(in srgb,var(--shadow) 17%,transparent)
+}
+#chat-more-menu button {
+  width:100%;display:flex;align-items:center;justify-content:flex-start;gap:9px;
+  padding:0 11px;height:35px;background:transparent;margin:0;border-radius:8px;color:var(--ink);
+  font-size:13px;font-weight:500;white-space:nowrap
+}
+#chat-more-menu button:hover {background:var(--surface-2)}
+#chat-more-menu .icon-btn::after {content:attr(title)}
+#chat-more-menu .header-favorite::after {content:"즐겨찾기 추가"}
+#chat-more-menu .header-favorite.saved::after {content:"즐겨찾기 해제"}
+#chat-more-menu button svg {width:17px;height:17px;color:var(--ink-2)}
+@container (max-width:540px) {
+  .shell .chat-pane .chat-header {gap:5px;padding:0 9px}
+  .chat-header .header-actions {gap:2px}
+  .header-actions #chat-media-panel-toggle {padding:0 7px}
+  #chat-media-panel-toggle span {display:none}
+  .chat-header>.channel-avatar {display:none}
+}
+@media (max-height:620px) {
+  .shell .rail {padding:7px 0;gap:5px}
+  .rail :is(.rail-nav,.rail-bottom) {gap:2px}
+  .rail .nav-button,.rail .icon-btn {height:30px}
+}
+
+.shell .chat-pane {color:var(--pane-ink,var(--ink))}
+.shell .chat-pane .composer-wrap {background:var(--pane-surface,var(--surface));color:var(--pane-ink,var(--ink));box-shadow:0 2px 8px color-mix(in srgb,var(--shadow) 4%,transparent)}
+.shell .chat-pane #message-input {color:inherit}
+.messages .message {gap:10px;margin-bottom:14px}
+.messages .message.continued {margin-top:-9px}
+.messages .message>.avatar.small {width:34px;height:34px;border-radius:50%}
+.messages .sender {font-size:12.5px;color:var(--pane-ink,var(--ink));margin:0 0 5px 2px}
+.messages .message time {font-size:11px;color:color-mix(in srgb,var(--pane-ink,var(--ink)) 64%,transparent)}
+.chat-pane .messages .bubble {
+  background:var(--bubble-bg,var(--lilac-bubble));color:var(--bubble-ink,var(--ink));
+  padding:8px 13px;line-height:1.55;border-radius:5px 17px 17px 17px;
+  box-shadow:0 1px 2px color-mix(in srgb,var(--shadow) 6%,transparent)
+}
+.chat-pane .messages .self .bubble {background:var(--accent);color:var(--accent-ink);border-radius:17px 5px 17px 17px}
+.chat-pane .messages .continued .bubble {border-radius:17px}
+.messages .date-divider {background:none;color:var(--pane-ink,var(--ink-2));font-size:11px}

@@ -73,6 +73,7 @@ const me=id('a'),other=id('b'),third=id('c'),team=id('t'),home=id('h'),busy=id('
   page.setDefaultTimeout(15000);await page.evaluate(()=>{HTMLMediaElement.prototype.play=()=>Promise.resolve();});
   const shot=async name=>{await page.waitForTimeout(300);await page.screenshot({path:path.join(profile,name+'.png')});}; // lets the dialog fade-in finish
   await page.locator('[name=server]').fill('127.0.0.1:'+server.address().port);await page.locator('[name=login]').fill('tester');await page.locator('[name=password]').fill('fixture');await page.getByRole('button',{name:'연결하기',exact:true}).click();
+  await page.locator('#nav-chats').click();
   await expect(page.locator('.chat-header h2')).toHaveText('홈');await expect.poll(()=>page.evaluate(()=>realtime.isConnected())).toBe(true);
   const row=key=>page.locator('.conversation-row:has([data-channel="'+key+'"])');
 
@@ -173,8 +174,8 @@ const me=id('a'),other=id('b'),third=id('c'),team=id('t'),home=id('h'),busy=id('
   await page.locator('#nav-settings').click();await page.locator('[data-theme-choice="light"]').click();await expect(page.locator('html')).toHaveAttribute('data-theme','light');await page.locator('#settings-close').click();
   assert.equal(await surface(),'rgb(255, 255, 255)');
   await page.locator('#theme-toggle').click();await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
-  assert.equal(await surface(),'rgb(28, 31, 37)');
-  assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--chat-background').trim()),'#14161a');
+  assert.equal(await surface(),'rgb(32, 31, 42)');
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--chat-background').trim()),'#191821');
   await expect.poll(savedTheme).toBe('dark');
   await page.locator('[data-channel="'+home+'"]').click();await expect(page.locator('.bot-card-title')).toBeVisible();await shot('07-dark-chat');
   assert.notEqual(await page.evaluate(()=>getComputedStyle(document.querySelector('.message:not(.self) .bubble, .bot-card')).backgroundColor),'rgb(255, 255, 255)');
@@ -182,14 +183,14 @@ const me=id('a'),other=id('b'),third=id('c'),team=id('t'),home=id('h'),busy=id('
   const paneColors=()=>page.evaluate(()=>({pane:getComputedStyle(document.querySelector('#chat-pane')).backgroundColor,bubble:getComputedStyle(document.querySelector('.message:not(.self) .bubble, .bot-card')).backgroundColor,header:getComputedStyle(document.querySelector('.chat-header')).backgroundColor}));
   const stock={background:'#e8eef3',accent:'#fee34a',selfText:'#302b16',otherBubble:'#ffffff',otherText:'#252a33',surface:'#ffffff',text:'#252a33',fontSize:13,pattern:'none'};
   await page.evaluate(([room,theme])=>window.messenger.setRoomTheme(room,theme),[home,stock]);
-  await expect.poll(async()=>(await paneColors()).header).toBe('rgb(28, 31, 37)');assert.equal((await paneColors()).pane,'rgb(20, 22, 26)');
+  await expect.poll(async()=>(await paneColors()).header).toBe('rgb(32, 31, 42)');assert.equal((await paneColors()).pane,'rgb(25, 24, 33)');
   await page.locator('#theme-toggle').click();await expect(page.locator('html')).toHaveAttribute('data-theme','light');
-  await expect.poll(async()=>(await paneColors()).header).toBe('rgb(255, 255, 255)');assert.equal((await paneColors()).pane,'rgb(232, 238, 243)');
+  await expect.poll(async()=>(await paneColors()).header).toBe('rgb(255, 255, 255)');assert.equal((await paneColors()).pane,'rgb(246, 244, 252)');
   await page.evaluate(([room,theme])=>window.messenger.setRoomTheme(room,theme),[home,{...stock,background:'#ffd0d0'}]);
   await expect.poll(async()=>(await paneColors()).pane).toBe('rgb(255, 208, 208)');
   await page.locator('#theme-toggle').click();await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
   assert.equal((await paneColors()).pane,'rgb(255, 208, 208)');assert.equal((await paneColors()).header,'rgb(255, 255, 255)');
-  await page.evaluate(room=>window.messenger.setRoomTheme(room,null),home);await expect.poll(async()=>(await paneColors()).pane).toBe('rgb(20, 22, 26)');
+  await page.evaluate(room=>window.messenger.setRoomTheme(room,null),home);await expect.poll(async()=>(await paneColors()).pane).toBe('rgb(25, 24, 33)');
   await page.locator('#room-info').click();await expect(page.locator('#room-members .room-member')).toHaveCount(2);await shot('08-dark-room-info');await page.locator('#room-close').click();
   await page.locator('#nav-settings').click();await expect(page.locator('[data-theme-choice="dark"]')).toHaveAttribute('aria-pressed','true');await page.locator('[data-theme-choice="system"]').click();
   await expect.poll(savedTheme).toBe('system');await expect(page.locator('html')).toHaveAttribute('data-theme','light');

@@ -3,6 +3,7 @@ const media = (() => {
   let files = new Map(), pending = new Map(), libraries = new Map(), failedFiles = new Set();
   let activeChannel = null, filter = 'media', query = '', sort = 'newest', viewing = null, viewerTicket = 0;
   let libraryView = 'files';
+  let panel = null;
   const openLibraryGroups = new Set();
   let animatedNodes=new Map(), zoomCleanup=()=>{}, selectionMode=false, selectedFiles=new Set(), libraryScope=null, visibleRefs=[], batchBusy=false, batchEpoch=0;
   function keepAnimation(image,key){const old=animatedNodes.get(key);if(old&&old.src===image.src&&old!==image){image.replaceWith(old);image=old;}animatedNodes.delete(key);animatedNodes.set(key,image);while(animatedNodes.size>80)animatedNodes.delete(animatedNodes.keys().next().value);}
@@ -110,7 +111,14 @@ const media = (() => {
       const type = kind(file), visual = ['image', 'video'].includes(type);
       if(slot.dataset.renderedMedia===file.url&&slot.querySelector('[data-open-file]'))return;
       slot.innerHTML = `<button class="attachment-card ${visual ? 'visual' : ''} ${type==='image'?'image-only':''} ${isGif(file) ? 'gif-only' : ''}" aria-label="${esc(file.name)} 열기" data-open-file="${esc(id)}">${visual ? `<span class="attachment-preview ${type==='image'?'image-preview':''}">${thumbnail(file)}</span>` : thumbnail(file)}${type==='image' ? '' : `<span class="attachment-copy"><strong>${esc(file.name)}</strong><small>${esc(FileTypes.labels[type])} · ${size(file.size)}</small></span>`}</button>`;
-      slot.firstElementChild.onclick = () => openViewer(id, state.selected, slot.closest('.attachments').dataset.attachmentIds.split(','));
+      slot.firstElementChild.onclick = () => {
+        if (panel && panel.channel === state.selected && !slot.closest('dialog') && library(panel.channel).refs.has(id)) {
+          panel.fileId = id;
+          renderPanel();
+          return;
+        }
+        return openViewer(id, state.selected, slot.closest('.attachments').dataset.attachmentIds.split(','));
+      };
       slot.dataset.renderedMedia=file.url;if(isGif(file))keepAnimation(slot.querySelector('img'),animationKey(slot)+':'+id);
       bindThumbnails(slot);
     });
@@ -136,6 +144,7 @@ const media = (() => {
     document.querySelectorAll('#messages .inline-remote-gif img').forEach(image=>keepAnimation(image,animationKey(image)+':'+image.src));
     if (bottom) area.scrollTop = area.scrollHeight;
     if ($('#library-dialog').open && activeChannel === channel) renderLibrary();
+    else if (panel?.channel === channel) renderPanel();
   }
   function scan(channel) {
     const lib = library(channel);
@@ -189,7 +198,7 @@ const media = (() => {
       }));
     } finally {
       lib.loadingRoots = false;
-      if (epoch === state.generation && channel === activeChannel) renderLibrary();
+      if (epoch === state.generation && (channel === activeChannel || panel?.channel === channel)) renderLibrary();
     }
   }
   function libraryCard(ref, showDate) {
@@ -203,18 +212,149 @@ const media = (() => {
       ${selectionMode ? `<label class="library-file-check"><input type="checkbox" data-select-file="${esc(file.id)}" aria-label="${esc(file.name)} 선택" ${selected ? 'checked' : ''}>선택</label><button type="button" class="library-preview" data-library-preview="${esc(file.id)}" aria-label="${esc(file.name)} 미리보기">미리보기</button>` : ''}
     </div>`;
   }
-  function messageGroups(refs, layout, roots) {
+  function groupByOriginal(refs, roots) {
     const groups = new Map();
     for (const ref of refs) {
       const key = ref.thread_id ? `post:${ref.thread_id}` : `file:${ref.id}`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(ref);
     }
-    const ordered = [...groups].map(([key, group]) => {
+    return [...groups].map(([key, group]) => {
       group.sort(threadAttachmentOrder);
       const first = group[0], root = first.post_id === first.thread_id ? first : roots.get(first.thread_id);
       return { key, group, root, time: root?.create_at ?? first.create_at };
     });
+  }
+  function closePanel(restoreFocus = false) {
+    if (!panel) return;
+    const { element, toggle, observer, events } = panel;
+    panel = null;
+    observer.disconnect();
+    events.abort();
+    element.remove();
+    markPanelFile(null);
+    toggle.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) toggle.focus({ preventScroll: true });
+  }
+  function markPanelFile(id) {
+    for (const button of document.querySelectorAll('#messages [data-open-file][aria-current]')) button.removeAttribute('aria-current');
+    if (!id) return;
+    for (const button of document.querySelectorAll(`#messages [data-open-file="${CSS.escape(id)}"]`)) button.setAttribute('aria-current', 'true');
+  }
+  function mountPanel(channel) {
+    const toggle = $('#chat-media-panel-toggle');
+    const reopen = panel && (panel.channel === channel || !panel.element.classList.contains('overlay'));
+    const previousFile = panel?.channel === channel ? panel.fileId : null;
+    closePanel();
+    if (!toggle) return;
+    toggle.setAttribute('aria-controls', 'chat-media-panel');
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.onclick = () => panel ? closePanel() : openPanel(channel, toggle);
+    if (reopen) openPanel(channel, toggle, previousFile, false);
+  }
+  function openPanel(channel, toggle, fileId = null, focus = true) {
+    const pane = $('#chat-pane'), shell = pane.parentElement, events = new AbortController();
+    const element = document.createElement('aside');
+    element.id = 'chat-media-panel';
+    element.setAttribute('aria-labelledby', 'chat-media-title');
+    element.innerHTML = `
+      <header><h2 id="chat-media-title">사진·파일</h2>
+        <button type="button" id="chat-media-all" title="사진·동영상·파일 모아보기">전체 보기</button>
+        <button type="button" class="icon-btn" id="chat-media-close" aria-label="사진·파일 닫기">${icon('close')}</button>
+      </header><div class="panel-files"></div>`;
+    pane.after(element);
+    toggle.setAttribute('aria-expanded', 'true');
+    // A resized channel list or a narrow floating window can leave too little space for chat.
+    const fit = () => {
+      if (!element.isConnected) return;
+      const available = shell.getBoundingClientRect().right - pane.getBoundingClientRect().left;
+      element.classList.toggle('overlay', available - element.offsetWidth < 480);
+    };
+    const observer = new ResizeObserver(() => requestAnimationFrame(fit));
+    panel = { element, channel, toggle, fileId, observer, events };
+    fit();
+    observer.observe(pane);
+    observer.observe(shell);
+    $('#chat-media-close').onclick = () => closePanel(true);
+    $('#chat-media-all').onclick = () => openLibrary();
+    element.onkeydown = event => {
+      if (event.isComposing || event.target.closest('select')) return;
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closePanel(true); }
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        $(event.key === 'ArrowLeft' ? '#chat-media-prev' : '#chat-media-next')?.click();
+      }
+    };
+    document.addEventListener('pointerdown', event => {
+      if (element.classList.contains('overlay') && !element.contains(event.target) && !toggle.contains(event.target) && !event.target.closest('dialog')) closePanel();
+    }, { signal: events.signal });
+    remember(state.posts, channel);
+    renderPanel();
+    if (focus) $('#chat-media-close').focus({ preventScroll: true });
+  }
+  function renderPanel() {
+    if (!panel || panel.channel !== state.selected || !panel.element.isConnected) return;
+    const { element, channel, fileId } = panel;
+    const lib = library(channel), body = $('.panel-files', element);
+    // Share the per-channel file cache and thread ordering with the full library.
+    const available = entries(channel).filter(ref => ref.thread_id && files.has(ref.id));
+    if (!available.length) {
+      markPanelFile(null);
+      const loading = lib.loading || [...lib.refs.keys()].some(id => pending.has(id));
+      body.innerHTML = `<p class="panel-empty" role="status">${loading ? '자료를 불러오고 있어요…' : '최근 대화에 표시할 자료가 없어요.<br>전체 보기에서 이전 자료를 확인하세요.'}</p>`;
+      panel.markup = '';
+      return;
+    }
+    const groups = groupByOriginal(available, lib.roots);
+    const chosen = groups.find(item => item.group.some(ref => ref.id === fileId)) || groups[0];
+    const { group, root } = chosen, rootId = group[0].thread_id;
+    const index = Math.max(0, group.findIndex(ref => ref.id === fileId));
+    const ref = group[index], file = files.get(ref.id), user = state.users[ref.user_id];
+    panel.fileId = ref.id;
+    markPanelFile(ref.id);
+    const label = item => {
+      const fallback = files.get(item.group[0].id).name;
+      return item.root === null ? `원문 없음 · ${fallback}` : item.root?.message || fallback;
+    };
+    const options = groups.map(item => `<option value="${esc(item.group[0].id)}"${item === chosen ? ' selected' : ''}>${esc(label(item))}</option>`).join('');
+    const first = Math.max(0, Math.min(index - 1, group.length - 3));
+    const thumbs = group.slice(first, first + 3).map(item => {
+      const thumb = files.get(item.id);
+      return `<button type="button" data-panel-file="${esc(item.id)}" aria-label="${esc(thumb.name)} 선택" aria-pressed="${item === ref}" title="${esc(thumb.name)}">${thumbnail(thumb)}</button>`;
+    }).join('');
+    const markup = `
+      <select id="chat-media-group" aria-label="원문별 파일 선택" title="${esc(label(chosen))}">${options}</select>
+      <div class="panel-byline">${user ? accountAvatar(ref.user_id, true) + `<span>${esc(displayName(user))}</span> · ` : ''}${esc(FileTypes.labels[kind(file)])} · ${size(file.size)}</div>
+      <button type="button" id="chat-media-preview" aria-label="${esc(file.name)} 크게 보기" title="크게 보기">${thumbnail(file)}</button>
+      <div class="panel-step">
+        <span title="${esc(file.name)}">${esc(file.name)}</span><small role="status">${index + 1} / ${group.length}</small>
+        <button type="button" class="icon-btn" id="chat-media-prev" aria-label="이전 파일"${index === 0 ? ' disabled' : ''}>${icon('arrow')}</button>
+        <button type="button" class="icon-btn" id="chat-media-next" aria-label="다음 파일"${index === group.length - 1 ? ' disabled' : ''}>${icon('arrow')}</button>
+      </div>
+      ${group.length > 1 ? `<div class="panel-strip">${thumbs}</div>` : ''}
+      ${root && !state.demo ? `<button type="button" class="primary" data-post-action="thread-photos" data-post-id="${esc(rootId)}">${icon('plus')}원문에 사진 추가</button>` : ''}
+      ${root ? `<button type="button" class="panel-thread" data-post-action="thread" data-post-id="${esc(rootId)}">${icon('chat')}원문·답글 보기${icon('arrow')}</button>` : ''}`;
+    if (markup !== panel.markup) {
+      panel.markup = markup;
+      const focused = body.querySelector(':focus');
+      body.innerHTML = markup;
+      bindThumbnails(body);
+      const select = id => { panel.fileId = id; renderPanel(); };
+      $('#chat-media-group').onchange = event => select(event.target.value);
+      for (const button of body.querySelectorAll('[data-panel-file]')) button.onclick = () => select(button.dataset.panelFile);
+      $('#chat-media-prev').onclick = () => select(group[index - 1].id);
+      $('#chat-media-next').onclick = () => select(group[index + 1].id);
+      $('#chat-media-preview').onclick = () => openViewer(ref.id, channel, group.map(item => item.id), group.some(item => item.post_id !== rootId));
+      if (focused) {
+        const match = focused.id ? document.getElementById(focused.id) : $('[aria-pressed="true"]', body);
+        (match && !match.disabled ? match : $('#chat-media-preview')).focus({ preventScroll: true });
+      }
+    }
+    // Resolve original captions for the current group and recent photos without scanning all history.
+    void loadGroupRoots(channel, lib, [ref, ...available.slice(0, 60)]);
+  }
+  function messageGroups(refs, layout, roots) {
+    const ordered = groupByOriginal(refs, roots);
     if (sort !== 'name') ordered.sort((a, b) => sort === 'oldest' ? a.time - b.time : b.time - a.time);
     return ordered.map(({ key, group, root }) => {
       const user = state.users[root?.user_id];
@@ -283,6 +423,7 @@ const media = (() => {
     const scope=libraryScope,channel=activeChannel,epoch=state.generation;hydrate(entries(channel).filter(ref=>!scope||scope.has(ref.id)).map(ref=>ref.id)).then(()=>{if(epoch!==state.generation||scope!==libraryScope||channel!==activeChannel)return;renderLibrary();if(!scope)scan(channel);});
   }
   function renderLibrary() {
+    renderPanel();
     if (!$('#library-dialog').open || !$('#library-content')) return;
     const lib = library(activeChannel), all = entries().filter(ref=>!libraryScope||libraryScope.has(ref.id));
     const categories = [['media', '사진·동영상'], ['all', '전체'], ...Object.entries(FileTypes.labels)];
@@ -451,6 +592,7 @@ const media = (() => {
     finally{if(epoch===state.generation)buttons.forEach(button=>button.disabled=false);}
   }
   function reset() {
+    closePanel();
     batchBusy=false;batchEpoch=0;selectedFiles.clear();selectionMode=false;libraryScope=null;delete $('#saved-file-notice').dataset.batchJob;animatedNodes.clear();documentPreview.stop();$('#saved-file-notice').hidden=true;$('#saved-file-notice').innerHTML='';
     $('#viewer-dialog').close(); $('#library-dialog').close();
     files = new Map(); pending = new Map(); libraries = new Map(); failedFiles = new Set(); viewing = null; activeChannel = null; libraryView = 'files';
@@ -462,5 +604,5 @@ const media = (() => {
     }
     renderLibrary();
   }
-  return { attachments, hydrateChat, openLibrary, reset, forgetPost, download, openFile:id=>openViewer(id,state.selected) };
+  return { attachments, hydrateChat, openLibrary, mountPanel, closePanel, reset, forgetPost, download, openFile:id=>openViewer(id,state.selected) };
 })();

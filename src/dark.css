@@ -145,6 +145,20 @@
 :where(:root[data-theme="dark"]) .library-file-check input{accent-color:#4c71bf}
 :where(:root[data-theme="dark"]) .library-preview{background:#181a1ded;color:#899ab1}
 :where(:root[data-theme="dark"]) .library-card.is-file-selected{outline:3px solid #6b86c9}
+:where(:root[data-theme="dark"]) #chat-media-panel{background:var(--surface);color:var(--ink);border-left:1px solid var(--line)}
+:where(:root[data-theme="dark"]) #chat-media-panel.overlay{box-shadow:-8px 0 24px color-mix(in srgb,var(--shadow) 12%,transparent)}
+:where(:root[data-theme="dark"]) #chat-media-panel>header{border-bottom:1px solid var(--line)}
+:where(:root[data-theme="dark"]) #chat-media-all{color:var(--lilac-text)}
+:where(:root[data-theme="dark"]) #chat-media-panel .icon-btn{color:var(--ink-2)}
+:where(:root[data-theme="dark"]) #chat-media-panel .icon-btn:enabled:hover,:where(:root[data-theme="dark"]) #chat-media-all:hover,:where(:root[data-theme="dark"]) #chat-media-panel .panel-thread:hover{background:var(--lilac-soft);color:var(--lilac-text)}
+:where(:root[data-theme="dark"]) #chat-media-panel .panel-empty{color:var(--ink-2)}
+:where(:root[data-theme="dark"]) #chat-media-group{border:0;color:var(--ink);background:var(--surface)}
+:where(:root[data-theme="dark"]) #chat-media-panel .panel-byline{color:var(--ink-2)}
+:where(:root[data-theme="dark"]) #chat-media-preview,:where(:root[data-theme="dark"]) #chat-media-panel [data-panel-file]{background:var(--surface-2);border:0}
+:where(:root[data-theme="dark"]) #chat-media-panel .panel-step{color:var(--ink-2)}
+:where(:root[data-theme="dark"]) #chat-media-panel [data-panel-file][aria-pressed=true]{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--lilac-text)}
+:where(:root[data-theme="dark"]) #chat-media-panel .panel-thread{color:var(--lilac-text);border-top:1px solid var(--line)}
+:where(:root[data-theme="dark"]) #messages [data-open-file][aria-current=true]::after{box-shadow:inset 0 0 0 2px var(--lilac-text),inset 0 0 0 4px var(--surface)}
 /* link-previews.css */
 :where(:root[data-theme="dark"]) .message-link-preview{border:1px solid #37414c;background:#181a1d;color:#a5b7d0}
 :where(:root[data-theme="dark"]) .message-link-preview:hover{border-color:#516681;box-shadow:0 2px 8px #0000004e}
@@ -385,7 +399,7 @@
 :where(:root[data-theme="dark"]) .composer-wrap{border-top-color:#2d333c;box-shadow:0 -5px 20px #0000001c}
 :where(:root[data-theme="dark"]) .brandmark:has(.default-brand){background:transparent}
 /* mail.css */
-:where(:root[data-theme="dark"]) .chat-pane .bubble:has(> .mail-notice){background:transparent;box-shadow:none}
+:where(:root[data-theme="dark"]) .chat-pane .messages .message .bubble:has(> .mail-notice){background:transparent;box-shadow:none}
 :where(:root[data-theme="dark"]) .mail-notice{border:1px solid #333b46;background:#181a1d;color:#a8b6cf}
 :where(:root[data-theme="dark"]) .mail-notice-header{color:#97a5ba}
 :where(:root[data-theme="dark"]) .mail-notice-icon{background:#182648;color:#8aa3d0}
@@ -671,6 +685,48 @@
 :where(:root[data-theme="dark"]) .unread-divider{color:var(--danger)}
 :where(:root[data-theme="dark"]) .unread-divider::before,:where(:root[data-theme="dark"]) .unread-divider::after{background:color-mix(in srgb,var(--danger) 45%,transparent)}
 :where(:root[data-theme="dark"]) .unread-divider span{background:color-mix(in srgb,var(--danger) 12%,var(--surface))}
+/* lilac.css */
+:where(:root[data-theme="dark"]) .shell{background:var(--surface)}
+:where(:root[data-theme="dark"]) .shell .rail{background:var(--rail)}
+:where(:root[data-theme="dark"]) .rail .nav-button,:where(:root[data-theme="dark"]) .rail .icon-btn,:where(:root[data-theme="dark"]) .rail-bottom .icon-btn{color:var(--ink-2);background:transparent;box-shadow:none}
+:where(:root[data-theme="dark"]) .rail .nav-button:hover,:where(:root[data-theme="dark"]) .rail .icon-btn:hover,:where(:root[data-theme="dark"]) .rail #nav-chats[aria-expanded="true"]{color:var(--lilac-text);background:var(--surface)}
+:where(:root[data-theme="dark"]) .quick-room{background:var(--surface);color:var(--ink-2)}
+:where(:root[data-theme="dark"]) .quick-room:hover{color:var(--lilac-text);box-shadow:0 0 0 2px var(--lilac-text)}
+:where(:root[data-theme="dark"]) .quick-room[aria-pressed="true"]{background:var(--lilac-active);color:var(--lilac-active-ink)}
+:where(:root[data-theme="dark"]) .quick-room[aria-pressed="true"]::before{background:var(--lilac-active)}
+:where(:root[data-theme="dark"]) .quick-count{background:var(--danger);color:var(--surface);box-shadow:0 0 0 2px var(--rail)}
+:where(:root[data-theme="dark"]) .shell .conversation-list{background:var(--surface)}
+:where(:root[data-theme="dark"]) .list-head .tabs{background:transparent}
+:where(:root[data-theme="dark"]) .list-head .tabs>.tab.active{color:var(--lilac-text);background:var(--lilac-soft);box-shadow:none}
+:where(:root[data-theme="dark"]) .list-section .conversation-row.is-selected{background:var(--lilac-soft)}
+:where(:root[data-theme="dark"]) .list-section .conversation-row.is-selected::before{background:var(--lilac-active)}
+:where(:root[data-theme="dark"]) .shell .chat-pane .chat-header{background:var(--pane-surface,var(--surface));color:var(--pane-ink,var(--ink))}
+:where(:root[data-theme="dark"]) .chat-header>.channel-avatar{background:transparent;color:var(--ink-2);box-shadow:none}
+:where(:root[data-theme="dark"]) .chat-header>.channel-avatar .channel-type-badge{border:0;background:transparent;color:inherit;box-shadow:none}
+:where(:root[data-theme="dark"]) .header-actions #chat-media-panel-toggle[aria-expanded="true"]{background:var(--lilac-soft);color:var(--lilac-text)}
+:where(:root[data-theme="dark"]) .chat-header #channel-pins{color:var(--ink-2);background:none}
+:where(:root[data-theme="dark"]) .chat-header #channel-pins:hover,:where(:root[data-theme="dark"]) .chat-header #room-info:hover{background:var(--surface-2);color:var(--lilac-text)}
+:where(:root[data-theme="dark"]) #chat-more-menu{background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:0 8px 24px color-mix(in srgb,var(--shadow) 17%,transparent)}
+:where(:root[data-theme="dark"]) #chat-more-menu button{background:transparent;color:var(--ink)}
+:where(:root[data-theme="dark"]) #chat-more-menu button:hover{background:var(--surface-2)}
+:where(:root[data-theme="dark"]) #chat-more-menu button svg{color:var(--ink-2)}
+:where(:root[data-theme="dark"]) .shell .chat-pane{color:var(--pane-ink,var(--ink))}
+:where(:root[data-theme="dark"]) .shell .chat-pane .composer-wrap{background:var(--pane-surface,var(--surface));color:var(--pane-ink,var(--ink));box-shadow:0 2px 8px color-mix(in srgb,var(--shadow) 4%,transparent)}
+:where(:root[data-theme="dark"]) .shell .chat-pane #message-input{color:inherit}
+:where(:root[data-theme="dark"]) .messages .sender{color:var(--pane-ink,var(--ink))}
+:where(:root[data-theme="dark"]) .messages .message time{color:color-mix(in srgb,var(--pane-ink,var(--ink)) 64%,transparent)}
+:where(:root[data-theme="dark"]) .chat-pane .messages .bubble{background:var(--bubble-bg,var(--lilac-bubble));color:var(--bubble-ink,var(--ink));box-shadow:0 1px 2px color-mix(in srgb,var(--shadow) 6%,transparent)}
+:where(:root[data-theme="dark"]) .chat-pane .messages .self .bubble{background:var(--accent);color:var(--accent-ink)}
+:where(:root[data-theme="dark"]) .messages .date-divider{background:none;color:var(--pane-ink,var(--ink-2))}
+/* compact-composer.css */
+:where(:root[data-theme="dark"]) #composer #message-input{background:transparent}
+:where(:root[data-theme="dark"]) #composer #attach-files,:where(:root[data-theme="dark"]) #composer #format-toggle[aria-expanded="true"]{background:var(--lilac-soft);color:var(--lilac-text)}
+:where(:root[data-theme="dark"]) #composer #attach-files:hover,:where(:root[data-theme="dark"]) #composer #format-toggle[aria-expanded="true"]:hover{background:color-mix(in srgb, var(--lilac-text) 10%, var(--lilac-soft))}
+:where(:root[data-theme="dark"]) #composer #send{background:var(--accent);color:var(--accent-ink)}
+:where(:root[data-theme="dark"]) #composer :is(.format-button,:where(:root[data-theme="dark"]) .preview-toggle){color:var(--ink-2)}
+:where(:root[data-theme="dark"]) #composer .preview-toggle[aria-pressed="true"]{color:var(--lilac-text);background:var(--lilac-soft)}
+:where(:root[data-theme="dark"]) #composer .reply-banner{background:var(--lilac-soft);color:var(--lilac-text);border-color:var(--lilac-text)}
+:where(:root[data-theme="dark"]) #composer .send-status:not(:empty){color:var(--ink-2)}
 /* scripts/dark-overrides.css */
 :root[data-theme="dark"]{--surface:#1c1f25;--surface-2:#252930;--surface-3:#2e333c;--rail:#15171c;--line:#31363f;--line-soft:#282c34;--ink:#e8ebf0;--ink-2:#aeb7c4;--ink-3:#7c8695;--shadow:#000000;--danger:#f0565b;color-scheme:dark}
 :root[data-theme="dark"] body{background:#1c1f25}
